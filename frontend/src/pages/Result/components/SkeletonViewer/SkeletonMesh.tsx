@@ -8,9 +8,8 @@ interface SkeletonMeshProps {
   joints: Vec3[];
   bones: ResolvedBone[];
   color: string;
-  /** 강조할 뼈 이름 (차이가 큰 뼈) */
-  highlight?: Set<string>;
-  highlightColor?: string;
+  /** 강조할 뼈 이름 → 색 (차이가 큰 뼈, 심각도별) */
+  highlights?: Record<string, string>;
   jointRadius?: number;
   boneRadius?: number;
   opacity?: number;
@@ -27,8 +26,7 @@ export function SkeletonMesh({
   joints,
   bones,
   color,
-  highlight,
-  highlightColor = '#d64545',
+  highlights,
   jointRadius = 0.028,
   boneRadius = 0.016,
   opacity = 1,
@@ -51,9 +49,17 @@ export function SkeletonMesh({
       }),
     [color, opacity],
   );
-  const highlightMaterial = useMemo(
-    () => new THREE.MeshStandardMaterial({ color: highlightColor, roughness: 0.45 }),
-    [highlightColor],
+  // 강조 색마다 재질 하나 (색 종류는 몇 개 안 된다)
+  const highlightKey = [...new Set(Object.values(highlights ?? {}))].sort().join(',');
+  const highlightMaterials = useMemo(
+    () =>
+      new Map(
+        highlightKey
+          .split(',')
+          .filter(Boolean)
+          .map((c) => [c, new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 })]),
+      ),
+    [highlightKey],
   );
 
   useEffect(
@@ -62,9 +68,9 @@ export function SkeletonMesh({
       cylinder.dispose();
       thickCylinder.dispose();
       material.dispose();
-      highlightMaterial.dispose();
+      highlightMaterials.forEach((m) => m.dispose());
     },
-    [sphere, cylinder, thickCylinder, material, highlightMaterial],
+    [sphere, cylinder, thickCylinder, material, highlightMaterials],
   );
 
   return (
@@ -76,14 +82,14 @@ export function SkeletonMesh({
         const a = joints[bone.a];
         const b = joints[bone.b];
         if (!a || !b) return null;
-        const isHighlighted = highlight?.has(bone.name) ?? false;
+        const highlightMaterial = highlights?.[bone.name] ? highlightMaterials.get(highlights[bone.name]) : undefined;
         return (
           <Bone
             key={bone.name}
             a={a}
             b={b}
-            geometry={isHighlighted ? thickCylinder : cylinder}
-            material={isHighlighted ? highlightMaterial : material}
+            geometry={highlightMaterial ? thickCylinder : cylinder}
+            material={highlightMaterial ?? material}
           />
         );
       })}

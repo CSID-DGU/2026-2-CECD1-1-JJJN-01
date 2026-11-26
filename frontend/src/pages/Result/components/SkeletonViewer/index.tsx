@@ -1,11 +1,16 @@
 import { useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Grid, OrbitControls } from '@react-three/drei';
-import type { FrameMapKind, SkeletonSequence, Vec3 } from '@/types/analysis';
+import type { BoneDeviation, FrameMapKind, Segment, SkeletonSequence, Vec3 } from '@/types/analysis';
+import type { ExerciseType } from '@/types/exercise';
+import { boneJoints, deviationCue, feetOffset, guideArrows, moveBy, SEVERITY_HEX, severity } from '@/utils/guidance';
 // import { WAITING_LABEL } from '@/utils/segments'; // "나만/코치만 움직이는 중" 문구 숨김
 import { computeBounds, resolveBones, sampleFrame } from '@/utils/skeleton';
 import { cn } from '@/utils/cn';
+import { CameraFocus } from './CameraFocus';
+import { GuidanceArrows } from './GuidanceArrows';
 import { SkeletonMesh } from './SkeletonMesh';
+import { ViewerBadges } from './ViewerBadges';
 
 export type ViewerLayout = 'overlay' | 'side';
 
@@ -17,8 +22,14 @@ interface SkeletonViewerProps {
   coachFrame: number;
   /** 이 프레임에서 누가 움직이는지 (frameMap.kind). 한쪽만 움직이면 뷰어 위에 알려 준다 */
   frameKind: FrameMapKind;
-  /** 사용자 스켈레톤에서 강조할 뼈 */
-  highlightBones: Set<string>;
+  /**
+   * 동작 가이던스 (PLAN.md 9). segment: 지금 보여줄 구간, deviations: 그 구간에서 안내할 편차
+   * (utils/guidance guidedDeviations). 그 뼈는 늘 심각도 색으로 칠하고, showArrows(멈췄을 때)면 고칠 방향
+   * 화살표와 문구까지 그린다.
+   */
+  guidance?: { segment: Segment; deviations: BoneDeviation[]; exercise: ExerciseType; showArrows: boolean };
+  /** 바뀌면 첫 번째 화살표의 관절 쪽으로 카메라를 당긴다. null 이면 몸 전체가 보이는 거리로 돌아간다 */
+  focusKey?: string | null;
   layout: ViewerLayout;
   onLayoutChange: (layout: ViewerLayout) => void;
   /** 첫 시점: 몸 → 카메라 단위벡터 (AnalysisResult.viewDirection). 없으면 비스듬한 기본 시점 */
@@ -30,7 +41,6 @@ interface SkeletonViewerProps {
 /** CSS 토큰과 같은 값. (three.js 재질에는 CSS 변수를 못 쓴다) */
 const COLOR_COACH = '#2f5bea';
 const COLOR_ME = '#f2653a';
-const COLOR_BAD = '#d64545';
 
 /**
  * 3D 뷰어. 사용자(주황)와 리타겟팅된 코치(파랑)를 한 공간에 그린다.
@@ -42,7 +52,8 @@ export function SkeletonViewer({
   studentFrame,
   coachFrame,
   // frameKind, // "나만/코치만 움직이는 중" 문구 숨김
-  highlightBones,
+  guidance,
+  focusKey = null,
   layout,
   onLayoutChange,
   viewDirection,
@@ -65,8 +76,28 @@ export function SkeletonViewer({
   // 겹쳐 보기에서는 코치를 얇고 반투명하게 그려서 내 스켈레톤(과 빨간 뼈)이 앞에 읽히게 한다
   const coachGhost = layout === 'overlay';
 
+  // 가이던스: 차이 큰 뼈 색, 빠진 동작(코치만 함)이면 나를 · 추가 동작(나만 함)이면 코치를 흐리게
+  const segment = guidance?.segment;
+  const deviations = guidance?.deviations ?? [];
+  const highlights = Object.fromEntries(deviations.map((d) => [d.bone, SEVERITY_HEX[severity(d.angleDiffDeg)]]));
+  const arrows = guidance?.showArrows ? guideArrows(deviations) : [];
+  const dimStudent = segment?.verdict === 'missing';
+  const dimCoach = segment?.verdict === 'extra';
+
   const studentJoints = student.frames[studentFrame] ?? student.frames[0] ?? [];
-  const coachJoints = sampleFrame(coach, coachFrame);
+  // 코치를 내 발 위에 세운다 (오버레이 영상과 같은 기준). 그래야 두 골반 · 무릎의 차이가 곧 "어디로 옮기면 되는지" 다
+  const coachRaw = sampleFrame(coach, coachFrame);
+  const coachJoints = moveBy(coachRaw, feetOffset(studentJoints, student.jointNames, coachRaw, coach.jointNames));
+
+  // 카메라를 당길 점: 첫 화살표의 내 관절 (옮길 관절, 또는 돌릴 뼈의 시작 관절). 나란히 보기면 내 쪽으로 옮긴 위치
+  const first = arrows[0];
+  const anchor = !first
+    ? undefined
+    : first.kind === 'move'
+      ? studentJoints[student.jointNames.indexOf(first.joint)]
+      : studentJoints[boneJoints(student.jointNames, first.deviation.bone)?.[0] ?? -1];
+  const focusPoint: Vec3 | null = anchor ? [anchor[0], anchor[1], anchor[2] + sideOffset] : null;
+  const home = useMemo(() => ({ target: center, distance }), [center, distance]);
 
   return (
     <div className={cn('flex flex-col overflow-hidden rounded-card bg-page', className)}>
@@ -120,6 +151,7 @@ export function SkeletonViewer({
           </span>
         )}
         */}
+        {segment && <ViewerBadges segment={segment} showLegend={arrows.length > 0} />}
         <Canvas camera={{ position: cameraPosition, fov: 35, near: 0.05, far: 50 }} dpr={[1, 2]}>
           <ambientLight intensity={0.9} />
           <directionalLight position={[3, 5, 4]} intensity={0.9} />
@@ -143,7 +175,7 @@ export function SkeletonViewer({
               joints={coachJoints}
               bones={coachBones}
               color={COLOR_COACH}
-              opacity={coachGhost ? 0.45 : 1}
+              opacity={dimCoach ? 0.18 : dimStudent ? 1 : coachGhost ? 0.45 : 1}
               jointRadius={coachGhost ? 0.02 : undefined}
               boneRadius={coachGhost ? 0.011 : undefined}
             />
@@ -153,19 +185,30 @@ export function SkeletonViewer({
               joints={studentJoints}
               bones={studentBones}
               color={COLOR_ME}
-              highlight={highlightBones}
-              highlightColor={COLOR_BAD}
+              highlights={highlights}
+              opacity={dimStudent ? 0.25 : 1}
             />
+            {arrows.length > 0 && guidance && (
+              <GuidanceArrows
+                student={studentJoints}
+                coach={coachJoints}
+                jointNames={student.jointNames}
+                coachJointNames={coach.jointNames}
+                arrows={arrows}
+                label={deviationCue(guidance.exercise, arrows[0].deviation).title}
+              />
+            )}
           </group>
 
           <OrbitControls
             makeDefault
             target={[center[0], center[1], center[2]]}
             enablePan={false}
-            minDistance={size * 1.2}
+            minDistance={size * 0.45}
             maxDistance={size * 5}
             maxPolarAngle={Math.PI * 0.55}
           />
+          <CameraFocus focusKey={focusPoint ? focusKey : null} point={focusPoint} home={home} />
         </Canvas>
       </div>
     </div>
