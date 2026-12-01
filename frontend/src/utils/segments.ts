@@ -1,7 +1,7 @@
 import type { DeviationDirection, FrameMapKind, Segment, SegmentVerdict, TimingLabel } from '@/types/analysis';
 
 /** 화면에서 쓰는 색 톤. components/Badge 의 tone 과 같은 이름을 쓴다. */
-export type Tone = 'neutral' | 'good' | 'bad' | 'warn' | 'slow' | 'fast';
+export type Tone = 'neutral' | 'good' | 'bad' | 'warn' | 'speed' | 'extra' | 'substitute';
 
 /**
  * 화면에서 구간 하나를 평가하는 말 (타임라인 색 · 범례 · 칩). 응답의 세 축을 합친다:
@@ -42,14 +42,18 @@ export const STATUS_LABEL: Record<SegmentStatus, string> = {
   substitute: '다른 동작',
 };
 
+/**
+ * 상태 종류마다 한 색: 코치와 같음 초록 · 자세 차이 주황 · 빠르기 청록 · 빠진 동작 빨강 · 추가 동작 보라 · 다른 동작 분홍.
+ * 느림과 빠름은 같은 색이고 글자(칩 · 범례 · 상세 뱃지)로 나눈다.
+ */
 export const STATUS_TONE: Record<SegmentStatus, Tone> = {
   correct: 'good',
   pose: 'warn',
-  slow: 'slow',
-  fast: 'fast',
+  slow: 'speed',
+  fast: 'speed',
   missing: 'bad',
-  extra: 'warn',
-  substitute: 'warn',
+  extra: 'extra',
+  substitute: 'substitute',
 };
 
 export const TIMING_LABEL: Record<TimingLabel, string> = {
@@ -60,8 +64,8 @@ export const TIMING_LABEL: Record<TimingLabel, string> = {
 
 export const TIMING_TONE: Record<TimingLabel, Tone> = {
   ok: 'good',
-  slow: 'slow',
-  fast: 'fast',
+  slow: 'speed',
+  fast: 'speed',
 };
 
 /** "코치보다 ○○ 12.3°" 의 ○○ */

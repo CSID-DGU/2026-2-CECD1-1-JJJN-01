@@ -34,9 +34,17 @@
   --color-warn: #d9830f;
   --color-warn-soft: #fdf1df;
 
-  /* 타이밍 (PDF 와 같은 규칙: 빠름=빨강, 느림=파랑) */
-  --color-fast: #d64545;
-  --color-slow: #2f5bea;
+  /*
+    구간 상태 (utils/segments STATUS_TONE). 상태 종류마다 한 색: 자세 차이 = warn, 빠진 동작 = bad, 그리고 아래 셋.
+    빠르기는 느림 · 빠름을 한 색으로 칠하고 글자로 나눈다 (2026-12-01 결정. 전에는 PDF 처럼 빠름=빨강 · 느림=파랑이라
+    빠름이 빠진 동작과, 느림이 코치 색과 겹쳤다)
+  */
+  --color-speed: #0e8aa8;
+  --color-speed-soft: #dcf1f7;
+  --color-extra: #7c4fd6;
+  --color-extra-soft: #efe8fc;
+  --color-substitute: #c2358f;
+  --color-substitute-soft: #fbe4f2;
 
   --radius-card: 20px;
   --radius-control: 14px;

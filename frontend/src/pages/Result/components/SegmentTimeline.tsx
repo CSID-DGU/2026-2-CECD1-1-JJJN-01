@@ -17,8 +17,9 @@ const TONE_CLASS: Record<Tone, string> = {
   good: 'bg-good-soft text-good',
   bad: 'bg-bad-soft text-bad',
   warn: 'bg-warn-soft text-warn',
-  slow: 'bg-coach-soft text-slow',
-  fast: 'bg-bad-soft text-fast',
+  speed: 'bg-speed-soft text-speed',
+  extra: 'bg-extra-soft text-extra',
+  substitute: 'bg-substitute-soft text-substitute',
 };
 
 const DOT_CLASS: Record<Tone, string> = {
@@ -26,17 +27,18 @@ const DOT_CLASS: Record<Tone, string> = {
   good: 'bg-good',
   bad: 'bg-bad',
   warn: 'bg-warn',
-  slow: 'bg-slow',
-  fast: 'bg-fast',
+  speed: 'bg-speed',
+  extra: 'bg-extra',
+  substitute: 'bg-substitute',
 };
 
 /** 블록 폭이 전체의 이 비율보다 좁으면 글자를 넣지 않는다 (잘린 글자보다 빈 블록이 낫다) */
 const LABEL_MIN_RATIO = 0.16;
 
 /** 범례 순서 */
-const LEGEND_ORDER: Tone[] = ['good', 'slow', 'fast', 'bad', 'warn', 'neutral'];
+const LEGEND_ORDER: Tone[] = ['good', 'warn', 'speed', 'bad', 'extra', 'substitute', 'neutral'];
 
-/** 이 결과에 실제로 나온 색만, 색마다 뜻을 모아서 (예: 주황 = "추가 동작 · 다른 동작") */
+/** 이 결과에 실제로 나온 색만, 색마다 뜻을 모아서 (예: 청록 = "느림 · 빠름") */
 function buildLegend(segments: Segment[]): Array<{ tone: Tone; label: string }> {
   const byTone = new Map<Tone, Set<string>>();
   for (const segment of segments) {
