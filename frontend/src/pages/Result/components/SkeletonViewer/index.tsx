@@ -68,7 +68,7 @@ const COLOR_ME = '#f2653a';
  */
 const ME_OPACITY = 0.55;
 const COACH_OPACITY = 0.45;
-/** 한쪽만 움직이는 구간(빠진 동작 · 추가 동작)에서 서 있는 쪽 */
+/** 한쪽만 움직이는 구간(빠진 동작 · 코치에게 없는 동작)에서 서 있는 쪽 */
 const DIM_OPACITY = 0.15;
 
 /**
@@ -130,7 +130,7 @@ export function SkeletonViewer({
   //  - 부채꼴: 이 구간에서 안내하는 가장 큰 편차의 뼈 하나, showWedge 일 때만 (두 사람이 같은 체크포인트 자세에
   //    있는 순간에 멈췄을 때). 숫자는 붙이지 않고 문구를 단다
   //  - 진하게(focus): 멈췄을 때만, 안내하는 뼈 전부를 두 사람 모두
-  //  - 빠진 동작(코치만 함)이면 나를 · 추가 동작(나만 함)이면 코치를 흐리게
+  //  - 빠진 동작(코치만 함)이면 나를 · 코치에게 없는 동작(나만 함)이면 코치를 흐리게
   const segment = guidance?.segment;
   const deviations = guidance?.deviations ?? [];
   const dimStudent = segment?.verdict === 'missing';

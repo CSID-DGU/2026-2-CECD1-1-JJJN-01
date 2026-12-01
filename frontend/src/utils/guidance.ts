@@ -227,7 +227,7 @@ export interface TakeawayItem {
 
 /**
  * "다음 운동 때 기억할 것": 모든 구간에서 같은 말이 되는 것끼리 묶어(왼쪽 · 오른쪽 허벅지 → "더 깊이 앉으세요")
- * 가장 큰 것부터 max 개. 자세(각도 큰 순) → 타이밍 → 빠진 / 추가 동작 순.
+ * 가장 큰 것부터 max 개. 자세(각도 큰 순) → 타이밍 → 빠진 동작 / 코치에게 없는 동작 순.
  */
 export function takeaways(
   segments: Segment[],

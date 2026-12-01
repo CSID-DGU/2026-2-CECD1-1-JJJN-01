@@ -47,12 +47,12 @@ export const STATUS_LABEL: Record<SegmentStatus, string> = {
   slow: '느림',
   fast: '빠름',
   missing: '빠진 동작',
-  extra: '추가 동작',
-  substitute: '다른 동작',
+  extra: '코치에게 없는 동작',
+  substitute: '코치와 다른 동작',
 };
 
 /**
- * 상태 종류마다 한 색: 코치와 같음 초록 · 자세 차이 주황 · 빠르기 청록 · 빠진 동작 빨강 · 추가 동작 보라 · 다른 동작 분홍.
+ * 상태 종류마다 한 색: 코치와 같음 초록 · 자세 차이 주황 · 빠르기 청록 · 빠진 동작 빨강 · 코치에게 없는 동작 보라 · 코치와 다른 동작 분홍.
  * 느림과 빠름은 같은 색이고 글자(칩 · 범례 · 상세 뱃지)로 나눈다.
  */
 export const STATUS_TONE: Record<SegmentStatus, Tone> = {

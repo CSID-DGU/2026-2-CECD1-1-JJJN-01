@@ -54,7 +54,7 @@ src/
 - 밝은 테마. 웹(데스크톱) 기준 + 반응형 (2026-11-26 결정)
   - 결과 화면(`/result`): 넓은 화면 레이아웃. 왼쪽 오버레이 영상(항상), 구간을 누르면 오른쪽에 3D 뷰어. 모바일 대응은 그다음에 한다
   - 그 밖의 화면: 지금처럼 모바일 430px 단일 컬럼, 데스크톱에선 가운데 정렬. 하단 고정 CTA(`BottomBar`)
-- 색 규칙은 어디서나 같다: 코치 = 파랑(`coach`), 나 = 주황(`me`). 구간 상태는 종류마다 한 색: 코치와 같음 `good` · 자세 차이 `warn` · 빠르기(느림 · 빠름 한 색, 글자로 구분) `speed` · 빠진 동작 `bad` · 추가 동작 `extra` · 다른 동작 `substitute` (2026-12-01, `utils/segments` `STATUS_TONE`)
+- 색 규칙은 어디서나 같다: 코치 = 파랑(`coach`), 나 = 주황(`me`). 구간 상태는 종류마다 한 색: 코치와 같음 `good` · 자세 차이 `warn` · 빠르기(느림 · 빠름 한 색, 글자로 구분) `speed` · 빠진 동작 `bad` · 코치에게 없는 동작 `extra` · 코치와 다른 동작 `substitute` (2026-12-01, `utils/segments` `STATUS_TONE`)
 - 토큰은 `src/styles/index.css` 의 `@theme`. three.js 재질 색은 CSS 변수를 못 쓰므로 `SkeletonViewer` 에 같은 hex 를 적어둔다
 - 아이콘 라이브러리 · 이모지 없이 간다 (`ExerciseMonogram` 처럼 글자 마크, 작은 인라인 SVG)
 - 모든 것을 카드로 감싸지 않는다. 카드는 "고르는 것"(OptionCard)과 "상세"에만
