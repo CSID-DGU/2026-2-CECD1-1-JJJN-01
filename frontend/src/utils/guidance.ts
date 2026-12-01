@@ -134,7 +134,7 @@ export function segmentCue(segment: Segment): Omit<Cue, 'deg'> | null {
 /* ---------------------------------------------------------------- */
 
 /** 두 발목의 가운데 */
-function ankleMid(frame: Vec3[], names: string[]): Vec3 | null {
+export function ankleMid(frame: Vec3[], names: string[]): Vec3 | null {
   const l = frame[names.indexOf('left_ankle')];
   const r = frame[names.indexOf('right_ankle')];
   if (!l || !r) return null;

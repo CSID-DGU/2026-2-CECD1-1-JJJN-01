@@ -105,6 +105,15 @@ export function computeBounds(sequences: SkeletonSequence[]): Bounds {
 }
 
 /**
+ * 시점(몸 → 카메라 방향)에서 본 화면 오른쪽. 바닥과 평행한 단위벡터.
+ * 카메라가 +z 에서 -z 쪽을 보면 +x.
+ */
+export function screenRight(view: Vec3): Vec3 {
+  const len = Math.hypot(view[0], view[2]) || 1;
+  return [view[2] / len, 0, -view[0] / len];
+}
+
+/**
  * 소수 프레임 위치의 관절 좌표. 앞뒤 프레임(floor / ceil)을 선형 보간한다.
  * 지금 백엔드는 frameMap.coachFrame 을 정수로 보내서 보간 없이 그 프레임이 그대로 나온다.
  * 소수가 와도 그려지도록 남겨 둔다. 범위를 벗어나면 양 끝 프레임으로 자른다.

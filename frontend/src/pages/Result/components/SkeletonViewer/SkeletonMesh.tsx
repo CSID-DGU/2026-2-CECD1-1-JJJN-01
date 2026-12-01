@@ -8,103 +8,116 @@ interface SkeletonMeshProps {
   joints: Vec3[];
   bones: ResolvedBone[];
   color: string;
-  /** 강조할 뼈 이름 → 색 (차이가 큰 뼈, 심각도별) */
-  highlights?: Record<string, string>;
-  jointRadius?: number;
-  boneRadius?: number;
-  opacity?: number;
+  /** 몸 전체의 불투명도 (반투명) */
+  opacity: number;
+  /** 진하게 보여줄 뼈 이름 (지금 보는 부위). 나머지는 opacity 그대로 */
+  focus?: string[];
+  /** 바닥에 그림자를 떨어뜨린다 */
+  castShadow?: boolean;
+  /**
+   * 한 사람의 번호 (1, 2, …, 사람마다 달라야 한다). 그리는 순서이자 스텐실 값:
+   * 작은 번호부터 그리고, 같은 사람 안에서는 한 픽셀을 한 번만 칠한다
+   */
+  layer: number;
 }
 
+/** 부위별 뼈 반지름 (m). 좌우 접두어(left_ / right_)를 뺀 뼈 이름 (utils/skeleton BONES) */
+const RADIUS: Record<string, number> = {
+  torso: 0.05,
+  head: 0.03,
+  clavicle: 0.024,
+  pelvis: 0.034,
+  thigh: 0.043,
+  shin: 0.033,
+  upper_arm: 0.031,
+  forearm: 0.025,
+};
+const DEFAULT_RADIUS = 0.03;
+/** 머리 공: head 뼈(목 → 머리 관절) 끝에서 조금 더 나간 곳 */
+const HEAD_RADIUS = 0.095;
+/** 진하게 보여줄 뼈의 불투명도 */
+const FOCUS_OPACITY = 0.92;
+
 const UP = new THREE.Vector3(0, 1, 0);
+const radiusOf = (bone: string) => RADIUS[bone.replace(/^(left|right)_/, '')] ?? DEFAULT_RADIUS;
 
 /**
- * 스켈레톤 한 사람분.
- * 관절은 구, 뼈는 길이 1 짜리 원기둥을 두 관절 사이로 늘려서 그린다.
- * 지오메트리·재질은 한 번만 만들고 프레임마다 위치만 바꾼다.
+ * 스켈레톤 한 사람분: 부위마다 굵기가 다른 캡슐(원기둥 + 양 끝 공) + 머리 공. 몸 전체가 반투명이고,
+ * focus 뼈만 진하게 그린다. 지오메트리는 반지름 1 · 길이 1 짜리 하나씩을 크기만 바꿔 쓴다.
+ *
+ * 반투명 캡슐은 서로 겹치는 곳(관절)이 두 번 칠해져 얼룩처럼 진해진다. 그래서 스텐실로 한 사람 안에서는
+ * 한 픽셀을 한 번만 칠한다 (layer 값을 적고, 이미 그 값이면 건너뜀). 뷰어가 투명 물체를 앞에서 뒤로 그리므로
+ * (index.tsx frontToBack) 먼저 칠해지는 것이 가장 앞 면이다.
+ * 몸은 깊이를 쓰지 않아 다른 사람이 비쳐 보이고, 진한 뼈만 깊이를 써서 그 뒤의 반투명 몸을 가린다.
  */
-export function SkeletonMesh({
-  joints,
-  bones,
-  color,
-  highlights,
-  jointRadius = 0.028,
-  boneRadius = 0.016,
-  opacity = 1,
-}: SkeletonMeshProps) {
-  const sphere = useMemo(() => new THREE.SphereGeometry(jointRadius, 14, 14), [jointRadius]);
-  const cylinder = useMemo(() => new THREE.CylinderGeometry(boneRadius, boneRadius, 1, 10), [boneRadius]);
-  const thickCylinder = useMemo(
-    () => new THREE.CylinderGeometry(boneRadius * 1.7, boneRadius * 1.7, 1, 10),
-    [boneRadius],
-  );
-  const material = useMemo(
-    () =>
-      new THREE.MeshStandardMaterial({
-        color,
-        transparent: opacity < 1,
-        opacity,
-        // 반투명(겹쳐 보기의 코치)일 때 깊이를 안 쓰면 뒤에 있는 사용자 뼈가 비쳐 보인다
-        depthWrite: opacity >= 1,
-        roughness: 0.55,
-      }),
-    [color, opacity],
-  );
-  // 강조 색마다 재질 하나 (색 종류는 몇 개 안 된다)
-  const highlightKey = [...new Set(Object.values(highlights ?? {}))].sort().join(',');
-  const highlightMaterials = useMemo(
-    () =>
-      new Map(
-        highlightKey
-          .split(',')
-          .filter(Boolean)
-          .map((c) => [c, new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 })]),
-      ),
-    [highlightKey],
-  );
+export function SkeletonMesh({ joints, bones, color, opacity, focus, castShadow = false, layer }: SkeletonMeshProps) {
+  const sphere = useMemo(() => new THREE.SphereGeometry(1, 24, 16), []);
+  const cylinder = useMemo(() => new THREE.CylinderGeometry(1, 1, 1, 20, 1, true), []);
+  const [body, strong] = useMemo(() => {
+    const stencil = {
+      stencilWrite: true,
+      stencilRef: layer,
+      stencilFunc: THREE.NotEqualStencilFunc,
+      stencilZPass: THREE.ReplaceStencilOp,
+    } as const;
+    const make = (o: number, depthWrite: boolean) =>
+      new THREE.MeshStandardMaterial({ color, roughness: 0.62, transparent: true, opacity: o, depthWrite, ...stencil });
+    return [make(opacity, false), make(FOCUS_OPACITY, true)];
+  }, [color, opacity, layer]);
 
   useEffect(
     () => () => {
       sphere.dispose();
       cylinder.dispose();
-      thickCylinder.dispose();
-      material.dispose();
-      highlightMaterials.forEach((m) => m.dispose());
     },
-    [sphere, cylinder, thickCylinder, material, highlightMaterials],
+    [sphere, cylinder],
+  );
+  useEffect(
+    () => () => {
+      body.dispose();
+      strong.dispose();
+    },
+    [body, strong],
   );
 
-  return (
-    <group>
-      {joints.map((p, i) => (
-        <mesh key={i} geometry={sphere} material={material} position={p} />
-      ))}
-      {bones.map((bone) => {
-        const a = joints[bone.a];
-        const b = joints[bone.b];
-        if (!a || !b) return null;
-        const highlightMaterial = highlights?.[bone.name] ? highlightMaterials.get(highlights[bone.name]) : undefined;
-        return (
-          <Bone
-            key={bone.name}
-            a={a}
-            b={b}
-            geometry={highlightMaterial ? thickCylinder : cylinder}
-            material={highlightMaterial ?? material}
-          />
-        );
-      })}
-    </group>
-  );
+  const focused = new Set(focus);
+  const common = { castShadow, renderOrder: layer + 1 };
+  const parts = [];
+  for (const bone of bones) {
+    const a = joints[bone.a];
+    const b = joints[bone.b];
+    if (!a || !b) continue;
+    const r = radiusOf(bone.name);
+    const material = focused.has(bone.name) ? strong : body;
+    parts.push(
+      <Bone key={`${bone.name}:bone`} a={a} b={b} r={r} geometry={cylinder} material={material} {...common} />,
+      <mesh key={`${bone.name}:a`} geometry={sphere} material={material} position={a} scale={r} {...common} />,
+      <mesh key={`${bone.name}:b`} geometry={sphere} material={material} position={b} scale={r} {...common} />,
+    );
+    if (bone.name === 'head') {
+      const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize().multiplyScalar(HEAD_RADIUS * 0.55);
+      const at: Vec3 = [b[0] + d.x, b[1] + d.y, b[2] + d.z];
+      parts.push(
+        <mesh key="head:ball" geometry={sphere} material={material} position={at} scale={HEAD_RADIUS} {...common} />,
+      );
+    }
+  }
+
+  return <group>{parts}</group>;
 }
 
 interface BoneProps {
   a: Vec3;
   b: Vec3;
+  r: number;
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
+  castShadow: boolean;
+  renderOrder: number;
 }
 
-function Bone({ a, b, geometry, material }: BoneProps) {
+/** 반지름 1 · 길이 1 짜리 원기둥을 두 관절 사이로 늘린다 */
+function Bone({ a, b, r, geometry, material, castShadow, renderOrder }: BoneProps) {
   const { position, quaternion, length } = useMemo(() => {
     const va = new THREE.Vector3(a[0], a[1], a[2]);
     const vb = new THREE.Vector3(b[0], b[1], b[2]);
@@ -116,6 +129,14 @@ function Bone({ a, b, geometry, material }: BoneProps) {
   }, [a, b]);
 
   return (
-    <mesh geometry={geometry} material={material} position={position} quaternion={quaternion} scale={[1, length, 1]} />
+    <mesh
+      geometry={geometry}
+      material={material}
+      position={position}
+      quaternion={quaternion}
+      scale={[r, length, r]}
+      castShadow={castShadow}
+      renderOrder={renderOrder}
+    />
   );
 }
