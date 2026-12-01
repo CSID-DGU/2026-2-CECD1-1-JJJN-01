@@ -4,7 +4,15 @@ import type { ExerciseType } from '@/types/exercise';
 import { cn } from '@/utils/cn';
 import { deviationCue, isDepthDeviation, severity } from '@/utils/guidance';
 import { formatDegrees, formatRange, formatRatio, formatSeconds } from '@/utils/format';
-import { DIRECTION_LABEL, TIMING_LABEL, TIMING_TONE, VERDICT_LABEL, VERDICT_TONE } from '@/utils/segments';
+import {
+  DIRECTION_LABEL,
+  hasPoseGap,
+  segmentStatus,
+  STATUS_LABEL,
+  STATUS_TONE,
+  TIMING_LABEL,
+  TIMING_TONE,
+} from '@/utils/segments';
 import { boneLabel } from '@/utils/skeleton';
 
 interface SegmentDetailProps {
@@ -14,7 +22,7 @@ interface SegmentDetailProps {
   guided: BoneDeviation[];
 }
 
-/** 타임라인에서 고른(또는 재생 중인) 구간의 판정·타이밍·자세 차이 */
+/** 타임라인에서 고른(또는 재생 중인) 구간의 판정 · 자세 · 빠르기 */
 export function SegmentDetail({ segment, exercise, guided }: SegmentDetailProps) {
   const { timing, hold, studentRange } = segment;
   // 고칠 말 (같은 말은 한 번만: 양쪽 허벅지 → "더 깊이 앉으세요")
@@ -22,17 +30,26 @@ export function SegmentDetail({ segment, exercise, guided }: SegmentDetailProps)
   const isGuided = (d: BoneDeviation) => guided.some((g) => g.bone === d.bone);
   // 상승 구간의 허벅지 차이처럼 하강에서 안내하는 깊이 차이
   const depthElsewhere = segment.deviations.some((d) => !isGuided(d) && isDepthDeviation(d));
+  const status = segmentStatus(segment);
+  const poseGap = hasPoseGap(segment);
 
   return (
     <div className="rounded-card border border-line p-4">
       <div className="flex items-center gap-2">
         <span className="text-[16px] font-bold text-ink">{segment.label}</span>
-        <Badge tone={VERDICT_TONE[segment.verdict]}>{VERDICT_LABEL[segment.verdict]}</Badge>
-        {timing && (
-          <Badge tone={TIMING_TONE[timing.label]}>
-            {TIMING_LABEL[timing.label]}
-            {timing.label !== 'ok' && ` ${formatRatio(timing.ratio)}`}
-          </Badge>
+        {/* 같은 동작(match)이면 자세와 빠르기를 따로, 아니면 구조 판정 하나 */}
+        {segment.verdict === 'match' ? (
+          <>
+            <Badge tone={poseGap ? 'warn' : 'good'}>{poseGap ? '자세 차이' : '자세 같음'}</Badge>
+            {timing && (
+              <Badge tone={TIMING_TONE[timing.label]}>
+                빠르기 {TIMING_LABEL[timing.label]}
+                {timing.label !== 'ok' && ` ${formatRatio(timing.ratio)}`}
+              </Badge>
+            )}
+          </>
+        ) : (
+          <Badge tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Badge>
         )}
       </div>
 

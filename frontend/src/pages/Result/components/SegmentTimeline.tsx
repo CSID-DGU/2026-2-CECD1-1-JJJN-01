@@ -1,6 +1,6 @@
 import type { Segment } from '@/types/analysis';
 import { cn } from '@/utils/cn';
-import { segmentTone, TIMING_LABEL, VERDICT_LABEL, type Tone } from '@/utils/segments';
+import { segmentStatus, STATUS_LABEL, STATUS_TONE, type Tone } from '@/utils/segments';
 
 interface SegmentTimelineProps {
   segments: Segment[];
@@ -36,20 +36,14 @@ const LABEL_MIN_RATIO = 0.16;
 /** 범례 순서 */
 const LEGEND_ORDER: Tone[] = ['good', 'slow', 'fast', 'bad', 'warn', 'neutral'];
 
-/** 범례에 쓸 말. segmentTone 과 같은 기준: 일치 구간은 타이밍, 나머지는 판정 */
-function legendLabel(segment: Segment): string {
-  if (segment.verdict !== 'match') return VERDICT_LABEL[segment.verdict];
-  if (segment.timing && segment.timing.label !== 'ok') return TIMING_LABEL[segment.timing.label];
-  return VERDICT_LABEL.match;
-}
-
 /** 이 결과에 실제로 나온 색만, 색마다 뜻을 모아서 (예: 주황 = "추가 동작 · 다른 동작") */
 function buildLegend(segments: Segment[]): Array<{ tone: Tone; label: string }> {
   const byTone = new Map<Tone, Set<string>>();
   for (const segment of segments) {
-    const tone = segmentTone(segment);
+    const status = segmentStatus(segment);
+    const tone = STATUS_TONE[status];
     const labels = byTone.get(tone) ?? new Set<string>();
-    labels.add(legendLabel(segment));
+    labels.add(STATUS_LABEL[status]);
     byTone.set(tone, labels);
   }
   return LEGEND_ORDER.filter((tone) => byTone.has(tone)).map((tone) => ({
@@ -61,7 +55,8 @@ function buildLegend(segments: Segment[]): Array<{ tone: Tone; label: string }> 
 /**
  * 재생 시간축(뷰어의 슬라이더와 같은 시간) 위에 구간을 늘어놓는다.
  * 블록의 위치 · 길이는 재생에서 그 구간이 차지한 시간 그대로라서, 재생선이 블록 경계를 지날 때 구간이 바뀐다.
- * 색은 판정(일치면 타이밍). 좁은 블록은 글자 없이 색만 보이고, 아래 칩 줄에서 이름으로 고른다.
+ * 색은 구간 평가(utils/segments segmentStatus): 초록은 같은 동작 · 알맞은 빠르기 · 같은 자세를 모두 갖춘 구간뿐.
+ * 좁은 블록은 글자 없이 색만 보이고, 아래 칩 줄에서 이름으로 고른다.
  */
 export function SegmentTimeline({ segments, totalSec, currentSec, selectedId, onSelect }: SegmentTimelineProps) {
   const safeTotal = totalSec > 0 ? totalSec : 1;
@@ -106,7 +101,7 @@ export function SegmentTimeline({ segments, totalSec, currentSec, selectedId, on
                 className={cn(
                   'absolute inset-y-0 min-w-1 overflow-hidden border-r-2 border-surface text-left text-[11px] leading-tight font-semibold whitespace-nowrap transition-shadow',
                   showLabel && 'px-1.5',
-                  TONE_CLASS[segmentTone(segment)],
+                  TONE_CLASS[STATUS_TONE[segmentStatus(segment)]],
                   selected && 'inset-ring-2 inset-ring-ink',
                 )}
               >
@@ -125,7 +120,7 @@ export function SegmentTimeline({ segments, totalSec, currentSec, selectedId, on
       <div className="-mx-5 mt-3 scrollbar-none flex gap-2 overflow-x-auto px-5" role="list" aria-label="구간 목록">
         {segments.map((segment) => {
           const selected = segment.id === selectedId;
-          const tone = segmentTone(segment);
+          const status = segmentStatus(segment);
           return (
             <button
               key={segment.id}
@@ -138,11 +133,11 @@ export function SegmentTimeline({ segments, totalSec, currentSec, selectedId, on
                 selected ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink',
               )}
             >
-              <span className={cn('size-2 rounded-full', DOT_CLASS[tone])} aria-hidden="true" />
+              <span className={cn('size-2 rounded-full', DOT_CLASS[STATUS_TONE[status]])} aria-hidden="true" />
               {segment.label}
-              {segment.verdict !== 'match' && (
+              {status !== 'correct' && (
                 <span className={cn('text-[11px] font-medium', selected ? 'text-white/70' : 'text-ink-muted')}>
-                  {VERDICT_LABEL[segment.verdict]}
+                  {STATUS_LABEL[status]}
                 </span>
               )}
             </button>
