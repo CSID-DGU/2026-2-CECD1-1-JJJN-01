@@ -1,6 +1,6 @@
 import type { Segment } from '@/types/analysis';
 import { cn } from '@/utils/cn';
-import { segmentStatus, STATUS_LABEL, STATUS_TONE, type Tone } from '@/utils/segments';
+import { segmentIssueLabels, segmentStatus, STATUS_LABEL, STATUS_TONE, type Tone } from '@/utils/segments';
 
 interface SegmentTimelineProps {
   segments: Segment[];
@@ -58,6 +58,7 @@ function buildLegend(segments: Segment[]): Array<{ tone: Tone; label: string }> 
  * 재생 시간축(뷰어의 슬라이더와 같은 시간) 위에 구간을 늘어놓는다.
  * 블록의 위치 · 길이는 재생에서 그 구간이 차지한 시간 그대로라서, 재생선이 블록 경계를 지날 때 구간이 바뀐다.
  * 색은 구간 평가(utils/segments segmentStatus): 초록은 같은 동작 · 알맞은 빠르기 · 같은 자세를 모두 갖춘 구간뿐.
+ * 자세와 빠르기가 둘 다 다르면 색은 빠르기, 칩 글귀에는 둘 다.
  * 좁은 블록은 글자 없이 색만 보이고, 아래 칩 줄에서 이름으로 고른다.
  */
 export function SegmentTimeline({ segments, totalSec, currentSec, selectedId, onSelect }: SegmentTimelineProps) {
@@ -123,6 +124,8 @@ export function SegmentTimeline({ segments, totalSec, currentSec, selectedId, on
         {segments.map((segment) => {
           const selected = segment.id === selectedId;
           const status = segmentStatus(segment);
+          // 색은 하나(빠르기 우선)지만 글귀에는 다른 점을 모두: "자세 차이 · 빠름"
+          const issues = segmentIssueLabels(segment);
           return (
             <button
               key={segment.id}
@@ -137,9 +140,9 @@ export function SegmentTimeline({ segments, totalSec, currentSec, selectedId, on
             >
               <span className={cn('size-2 rounded-full', DOT_CLASS[STATUS_TONE[status]])} aria-hidden="true" />
               {segment.label}
-              {status !== 'correct' && (
+              {issues.length > 0 && (
                 <span className={cn('text-[11px] font-medium', selected ? 'text-white/70' : 'text-ink-muted')}>
-                  {STATUS_LABEL[status]}
+                  {issues.join(' · ')}
                 </span>
               )}
             </button>

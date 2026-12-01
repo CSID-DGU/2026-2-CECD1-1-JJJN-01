@@ -9,7 +9,7 @@ export type Tone = 'neutral' | 'good' | 'bad' | 'warn' | 'speed' | 'extra' | 'su
  *   timing      빠르기 (match 에만)
  *   deviations  자세 (match 에만)
  * correct(초록)는 같은 동작을 알맞은 빠르기로, 코치와 같은 자세로 한 구간뿐이다. 자세와 빠르기가 둘 다 다르면
- * 자세를 먼저 말한다 (takeaways 와 같은 순서). 빠르기는 구간 상세에 따로 나온다.
+ * 색은 빠르기를 따르고 (2026-12-01 결정), 칩 글귀(segmentIssueLabels)에는 둘 다 적는다.
  */
 export type SegmentStatus = 'correct' | 'pose' | 'slow' | 'fast' | Exclude<SegmentVerdict, 'match'>;
 
@@ -27,9 +27,18 @@ export function hasPoseGap(segment: Segment): boolean {
 
 export function segmentStatus(segment: Segment): SegmentStatus {
   if (segment.verdict !== 'match') return segment.verdict;
-  if (hasPoseGap(segment)) return 'pose';
   if (segment.timing && segment.timing.label !== 'ok') return segment.timing.label;
+  if (hasPoseGap(segment)) return 'pose';
   return 'correct';
+}
+
+/** 구간에서 코치와 다른 점 전부 (칩 글귀). 같은 동작이면 자세 · 빠르기 순서로 다른 것만, 코치와 같으면 빈 배열 */
+export function segmentIssueLabels(segment: Segment): string[] {
+  if (segment.verdict !== 'match') return [STATUS_LABEL[segment.verdict]];
+  const labels: string[] = [];
+  if (hasPoseGap(segment)) labels.push(STATUS_LABEL.pose);
+  if (segment.timing && segment.timing.label !== 'ok') labels.push(STATUS_LABEL[segment.timing.label]);
+  return labels;
 }
 
 export const STATUS_LABEL: Record<SegmentStatus, string> = {
