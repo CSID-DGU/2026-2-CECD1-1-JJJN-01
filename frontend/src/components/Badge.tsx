@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/utils/cn';
 
-export type BadgeTone = 'neutral' | 'coach' | 'me' | 'good' | 'bad' | 'warn' | 'slow' | 'fast';
+export type BadgeTone = 'neutral' | 'coach' | 'me' | 'good' | 'bad' | 'warn' | 'speed' | 'extra' | 'substitute';
 
 const TONE_CLASS: Record<BadgeTone, string> = {
   neutral: 'bg-page text-ink-muted',
@@ -10,8 +10,9 @@ const TONE_CLASS: Record<BadgeTone, string> = {
   good: 'bg-good-soft text-good',
   bad: 'bg-bad-soft text-bad',
   warn: 'bg-warn-soft text-warn',
-  slow: 'bg-coach-soft text-slow',
-  fast: 'bg-bad-soft text-fast',
+  speed: 'bg-speed-soft text-speed',
+  extra: 'bg-extra-soft text-extra',
+  substitute: 'bg-substitute-soft text-substitute',
 };
 
 interface BadgeProps {
