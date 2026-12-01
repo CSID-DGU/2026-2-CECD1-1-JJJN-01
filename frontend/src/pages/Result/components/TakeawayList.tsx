@@ -9,7 +9,7 @@ interface TakeawayListProps {
 
 /**
  * "다음 운동 때 기억할 것". 모든 구간에서 가장 크게 달랐던 것부터 몇 개만, 몸으로 옮길 수 있는 말로.
- * 누르면 영상 · 3D 가 그 순간으로 가서 화살표로 보여준다.
+ * 누르면 영상 · 3D 가 그 순간으로 가서 부채꼴로 보여준다.
  */
 export function TakeawayList({ items, onSelect }: TakeawayListProps) {
   if (items.length === 0) {

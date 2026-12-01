@@ -10,25 +10,36 @@ interface Controls {
 }
 
 interface CameraFocusProps {
-  /** 바뀔 때마다 한 번 움직인다. null 이면 처음 화면(home)으로 */
-  focusKey: string | null;
+  /** 바뀔 때마다 한 번 움직인다. point 가 없으면 처음 화면(home)으로 */
+  focusKey: string;
   /** 다가갈 점 (예: 고칠 관절). 없으면 home 으로 */
   point: Vec3 | null;
   home: { target: Vec3; distance: number };
   /** 다가갈 때 거리 = home.distance × zoom */
   zoom?: number;
+  /** 다가갈 때 보는 중심 = home.target 에서 point 쪽으로 이만큼 (1 = point). 몸 전체가 화면에 남게 반쯤만 */
+  lean?: number;
+  /**
+   * 다가갈 때 이 방향(의 지금 카메라 쪽)에서 본다. 예: 각도 부채꼴의 법선 → 부채꼴이 정면으로.
+   * 너무 수평이면 조금 위에서 내려다보게 한다. 없으면 보는 방향은 그대로
+   */
+  face?: Vec3 | null;
 }
+
+/** face 로 돌 때 카메라 높이의 최소 (단위벡터의 y. 0.35 ≈ 19° 위에서) */
+const MIN_FACE_Y = 0.35;
 
 const DURATION_SEC = 0.6;
 
 /**
  * 가이던스를 볼 때 고칠 관절 쪽으로 카메라를 부드럽게 당긴다 (보는 방향은 그대로, 거리와 중심만).
- * focusKey 가 null 이 되면(재생하거나 다른 프레임으로 옮기면) 몸 전체가 보이는 처음 거리로 돌아간다.
+ * 머리 · 발이 잘리지 않게 조금만 다가가고, 중심도 관절 쪽으로 반쯤만 옮긴다.
+ * point 가 없어지면(재생하거나 다른 프레임으로 옮기면) 몸 전체가 보이는 처음 거리로 돌아간다.
  */
-export function CameraFocus({ focusKey, point, home, zoom = 0.5 }: CameraFocusProps) {
+export function CameraFocus({ focusKey, point, home, zoom = 0.78, lean = 0.55, face = null }: CameraFocusProps) {
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as unknown as Controls | null;
-  const last = useRef<string | null | undefined>(undefined);
+  const last = useRef<string | undefined>(undefined);
   const anim = useRef<{
     fromT: THREE.Vector3;
     toT: THREE.Vector3;
@@ -41,13 +52,20 @@ export function CameraFocus({ focusKey, point, home, zoom = 0.5 }: CameraFocusPr
     if (!controls || last.current === focusKey) return;
     const first = last.current === undefined;
     last.current = focusKey;
-    if (first && focusKey === null) return; // 처음 화면은 그대로
-    const close = focusKey !== null && point !== null;
-    const toT = new THREE.Vector3(...(close ? point : home.target));
+    const close = point !== null;
+    if (first && !close) return; // 처음 화면은 그대로
+    const toT = new THREE.Vector3(...home.target);
+    if (close) toT.lerp(new THREE.Vector3(...point), lean);
     const dir = camera.position.clone().sub(controls.target).normalize();
+    if (close && face) {
+      const n = new THREE.Vector3(...face);
+      if (n.dot(dir) < 0) n.negate();
+      n.y = Math.max(n.y, MIN_FACE_Y);
+      dir.copy(n.normalize());
+    }
     const toP = toT.clone().add(dir.multiplyScalar(close ? home.distance * zoom : home.distance));
     anim.current = { fromT: controls.target.clone(), toT, fromP: camera.position.clone(), toP, t: 0 };
-  }, [focusKey, point, home, zoom, camera, controls]);
+  }, [focusKey, point, home, zoom, lean, face, camera, controls]);
 
   useFrame((_, dt) => {
     const a = anim.current;

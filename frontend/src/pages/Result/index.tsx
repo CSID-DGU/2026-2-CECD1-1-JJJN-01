@@ -23,7 +23,9 @@ import { ViewerPanel } from './components/ViewerPanel';
  * 왼쪽: 코치를 내 영상 위에 겹친 오버레이 영상. 오른쪽: 같은 프레임의 3D 뷰어 + 지금 구간의 상세.
  * 구간을 누르면 둘 다 그 구간으로 간다.
  * 아래: 재생 컨트롤 → 다음 운동 때 기억할 것 → 구간 타임라인 → 피드백.
- * 가이던스(PLAN.md 9): 멈췄을 때 3D 에 고칠 방향 화살표, 구간을 누르면 그 구간에서 가장 크게 달랐던 순간으로. 영상과 3D 는 재생 시계(player) 하나를 따른다.
+ * 가이던스(PLAN.md 9): 멈췄을 때 3D 에 고칠 부위를 진하게. 코치와 벌어진 각도(부채꼴)는 두 사람이 같은 체크포인트 자세에
+ * 있는 순간(구간의 시작이나 끝, utils/guidance guidanceFrame)에 멈췄을 때만 그리고, 구간 · 카드를 누르면 그 순간으로 간다.
+ * 영상과 3D 는 재생 시계(player) 하나를 따른다.
  * 오버레이 영상이 없는 결과(overlayUrl 없음)는 왼쪽에 3D 뷰어를 그린다.
  */
 export function ResultPage() {
@@ -101,6 +103,9 @@ export function ResultPage() {
       (currentSec >= selectedSegment.studentRange[0] && currentSec < selectedSegment.studentRange[1]));
   const activeSegment = player.isPlaying ? playingSegment : selectedHere ? selectedSegment : playingSegment;
   const guided = activeSegment ? guidedDeviations(activeSegment, coachRetargeted, fps) : [];
+  // 부채꼴은 멈췄을 때, 첫 편차를 보여줄 순간에만. 그 밖의 프레임은 코치와 나의 빠르기 차이가 각도에 섞인다
+  const wedgeFrame =
+    activeSegment && guided[0] ? guidanceFrame(activeSegment, guided[0].bone, student, coachRetargeted, fps) : null;
 
   // 두 스켈레톤은 같은 길이의 재생 순서로 온다. 재생 프레임마다 그릴 코치 프레임과
   // 누가 움직이는지는 백엔드가 frameMap 으로 정해 준다
@@ -118,7 +123,13 @@ export function ResultPage() {
       frameKind={frameKind}
       guidance={
         activeSegment
-          ? { segment: activeSegment, deviations: guided, exercise: result.exercise, showArrows: !player.isPlaying }
+          ? {
+              segment: activeSegment,
+              deviations: guided,
+              exercise: result.exercise,
+              showGuide: !player.isPlaying,
+              showWedge: !player.isPlaying && wedgeFrame === player.frame,
+            }
           : undefined
       }
       focusKey={focus && !player.isPlaying && player.frame === focus.frame ? focus.key : null}
@@ -163,14 +174,15 @@ export function ResultPage() {
           <FrameControls player={player} fps={fps} frameCount={frameCount} />
           <p className="text-[12px] text-ink-faint">
             {overlayUrl ? '영상 속 파란 몸이 내 체형으로 옮긴 코치예요. ' : ''}
-            3D 에서 색칠된 뼈가 코치와 다른 곳이고, 멈추면 고칠 방향을 화살표로 보여줘요.
+            3D 에서 멈추면 고칠 부위를 진하게 보여줘요. 코치와 벌어진 각도(초록 부채꼴)는 바닥처럼 동작이 바뀌는 순간에
+            보여요. 아래 카드나 구간을 누르면 그 순간으로 가요.
           </p>
         </section>
 
         <section>
           <SectionHeading
             title="다음 운동 때 기억할 것"
-            description="코치와 가장 크게 달랐던 순서예요. 누르면 그 순간을 화살표로 보여줘요"
+            description="코치와 가장 크게 달랐던 순서예요. 누르면 3D 에서 그 순간을 보여줘요"
           />
           <TakeawayList
             items={notes}

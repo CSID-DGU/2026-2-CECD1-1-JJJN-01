@@ -5,7 +5,7 @@ import { DIRECTION_LABEL } from './segments';
 
 /**
  * 동작 가이던스 (PLAN.md 9): 응답의 구간 판정 · 타이밍 · 뼈 편차를 "다음엔 이렇게" 로 바꾸는 순수 함수.
- * 3D 뷰어(화살표 · 색)와 결과 화면 목록이 같은 문구를 쓴다.
+ * 3D 뷰어(부채꼴 문구)와 결과 화면 목록이 같은 문구를 쓴다.
  */
 
 /** 이 각도(도) 이상이면 빨강(bad), 아래면 주황(warn). 백엔드는 이미 "같다" 기준 이상인 뼈만 보낸다 */
@@ -17,8 +17,7 @@ export function severity(deg: number): Severity {
   return deg >= SEVERE_DEG ? 'bad' : 'warn';
 }
 
-/** three.js 재질용 (CSS 토큰과 같은 값) */
-export const SEVERITY_HEX: Record<Severity, string> = { warn: '#d9830f', bad: '#d64545' };
+/** 부채꼴 색. three.js 재질용 (CSS 토큰 good 과 같은 값) */
 export const TARGET_HEX = '#1e9e63';
 
 /** 내 뼈가 코치보다 direction 쪽이면, 고칠 방향은 그 반대 */
@@ -175,21 +174,6 @@ export function arrowFor(d: BoneDeviation): GuideArrow {
   return { kind: 'rotate', deviation: d };
 }
 
-/** 그릴 화살표 (큰 편차부터 max 개). 같은 관절을 옮기는 것은 하나만 (양쪽 허벅지 → 골반 화살표 하나) */
-export function guideArrows(deviations: BoneDeviation[], max = 2): GuideArrow[] {
-  const out: GuideArrow[] = [];
-  const seen = new Set<string>();
-  for (const d of deviations) {
-    const arrow = arrowFor(d);
-    const key = arrow.kind === 'move' ? arrow.joint : d.bone;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(arrow);
-    if (out.length >= max) break;
-  }
-  return out;
-}
-
 /** 이만큼(m) 넘게 코치 골반이 내려가는 구간을 하강으로 본다 */
 const DESCENT_DROP_M = 0.05;
 
@@ -302,6 +286,38 @@ export function boneJoints(jointNames: string[], bone: string): [number, number]
   return a < 0 || b < 0 ? null : [a, b];
 }
 
+/**
+ * 각도 부채꼴의 [중심 관절, 도는 관절] 인덱스. 다리(허벅지 · 정강이)는 발이 바닥에 붙어 있으니 아래 관절(무릎 · 발목)이
+ * 중심이고 위 관절(골반 · 무릎)이 돈다: 스쿼트 깊이라면 무릎을 중심으로 골반이 코치 골반 쪽으로.
+ * 그 밖(몸통 · 팔 · 머리)은 뼈의 시작 관절이 중심. 두 뼈 사이 각도는 어느 끝을 중심으로 잡아도 같다
+ */
+export function wedgeJoints(jointNames: string[], bone: string): [number, number] | null {
+  const joints = boneJoints(jointNames, bone);
+  if (!joints) return null;
+  return /_(thigh|shin)$/.test(bone) ? [joints[1], joints[0]] : joints;
+}
+
+/**
+ * 각도 부채꼴이 놓인 면의 법선 (내 뼈 방향 × 코치 뼈 방향, 단위벡터). 이 방향에서 보면 부채꼴이 정면으로 보인다.
+ * 두 뼈가 거의 나란하면(부채꼴이 없으면) null
+ */
+export function wedgeNormal(
+  student: Vec3[],
+  studentNames: string[],
+  coach: Vec3[],
+  coachNames: string[],
+  bone: string,
+): Vec3 | null {
+  const mine = wedgeJoints(studentNames, bone);
+  const theirs = wedgeJoints(coachNames, bone);
+  if (!mine || !theirs || !student[mine[1]] || !coach[theirs[1]]) return null;
+  const u = direction(student, mine);
+  const w = direction(coach, theirs);
+  const n: Vec3 = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+  const len = Math.hypot(...n);
+  return len < 0.05 ? null : [n[0] / len, n[1] / len, n[2] / len];
+}
+
 function direction(frame: Vec3[], [a, b]: [number, number]): Vec3 {
   const v: Vec3 = [frame[b][0] - frame[a][0], frame[b][1] - frame[a][1], frame[b][2] - frame[a][2]];
   const n = Math.hypot(...v) || 1;
@@ -321,7 +337,7 @@ export function boneAngle(
 }
 
 /**
- * 편차를 보여줄 순간 (구간 · 카드를 누르면 여기로 간다) = 구간의 첫 프레임과
+ * 편차를 보여줄 순간 (멈췄을 때 부채꼴을 그리고, 구간 · 카드를 누르면 여기로 간다) = 구간의 첫 프레임과
  * 마지막 프레임 중 그 뼈가 코치와 더 다른 쪽. 하강이면 끝(바닥), 상승이면 시작(바닥)이 된다.
  *
  * 재생 순서(백엔드 step6)는 구간마다 두 사람을 같이 출발시키고, 각자 제 빠르기로 움직이다 먼저 끝난 쪽이 기다린다.

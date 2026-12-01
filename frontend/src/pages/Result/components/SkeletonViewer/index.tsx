@@ -5,12 +5,12 @@ import type { RenderItem } from 'three';
 import { OrbitControls } from '@react-three/drei';
 import type { BoneDeviation, FrameMapKind, Segment, SkeletonSequence, Vec3 } from '@/types/analysis';
 import type { ExerciseType } from '@/types/exercise';
-import { ankleMid, boneJoints, deviationCue, feetOffset, guideArrows, moveBy } from '@/utils/guidance';
+import { ankleMid, deviationCue, feetOffset, moveBy, wedgeJoints, wedgeNormal } from '@/utils/guidance';
 // import { WAITING_LABEL } from '@/utils/segments'; // "나만/코치만 움직이는 중" 문구 숨김
 import { computeBounds, resolveBones, sampleFrame, screenRight } from '@/utils/skeleton';
 import { cn } from '@/utils/cn';
+import { AngleWedges } from './AngleWedges';
 import { CameraFocus } from './CameraFocus';
-import { GuidanceArrows } from './GuidanceArrows';
 import { SkeletonMesh } from './SkeletonMesh';
 import { Stage } from './Stage';
 import { STAGE_CSS } from './stageColors';
@@ -28,11 +28,18 @@ interface SkeletonViewerProps {
   frameKind: FrameMapKind;
   /**
    * 동작 가이던스 (PLAN.md 9). segment: 지금 보여줄 구간, deviations: 그 구간에서 안내할 편차
-   * (utils/guidance guidedDeviations). showArrows(멈췄을 때)면 그 뼈를 두 사람 모두 진하게 하고, 고칠 방향
-   * 화살표와 문구를 그린다.
+   * (utils/guidance guidedDeviations). showGuide(멈췄을 때)면 그 뼈를 두 사람 모두 진하게 한다.
+   * showWedge 면 첫 편차의 두 뼈 사이 각도(부채꼴)와 문구를 그린다: 두 사람이 같은 체크포인트 자세에 있는
+   * 순간에만 (utils/guidance guidanceFrame). 다른 프레임의 각도에는 빠르기 차이가 섞인다.
    */
-  guidance?: { segment: Segment; deviations: BoneDeviation[]; exercise: ExerciseType; showArrows: boolean };
-  /** 바뀌면 첫 번째 화살표의 관절 쪽으로 카메라를 당긴다. null 이면 몸 전체가 보이는 거리로 돌아간다 */
+  guidance?: {
+    segment: Segment;
+    deviations: BoneDeviation[];
+    exercise: ExerciseType;
+    showGuide: boolean;
+    showWedge: boolean;
+  };
+  /** 바뀌면 첫 번째 부채꼴의 중심 관절 쪽으로 카메라를 당긴다. null 이면 몸 전체가 보이는 거리로 돌아간다 */
   focusKey?: string | null;
   layout: ViewerLayout;
   onLayoutChange: (layout: ViewerLayout) => void;
@@ -119,28 +126,35 @@ export function SkeletonViewer({
     homeTarget[1] + view[1] * distance,
     homeTarget[2] + view[2] * distance,
   ];
-  // 가이던스: 멈췄을 때(showArrows) 안내하는 뼈를 두 사람 모두 진하게 하고 고칠 방향 화살표를 그린다.
-  // 빠진 동작(코치만 함)이면 나를 · 추가 동작(나만 함)이면 코치를 흐리게
+  // 가이던스
+  //  - 부채꼴: 이 구간에서 안내하는 가장 큰 편차의 뼈 하나, showWedge 일 때만 (두 사람이 같은 체크포인트 자세에
+  //    있는 순간에 멈췄을 때). 숫자는 붙이지 않고 문구를 단다
+  //  - 진하게(focus): 멈췄을 때만, 안내하는 뼈 전부를 두 사람 모두
+  //  - 빠진 동작(코치만 함)이면 나를 · 추가 동작(나만 함)이면 코치를 흐리게
   const segment = guidance?.segment;
   const deviations = guidance?.deviations ?? [];
-  const arrows = guidance?.showArrows ? guideArrows(deviations) : [];
   const dimStudent = segment?.verdict === 'missing';
   const dimCoach = segment?.verdict === 'extra';
-  const focus = guidance?.showArrows ? deviations.map((d) => d.bone) : [];
+  const focus = guidance?.showGuide ? deviations.map((d) => d.bone) : [];
+  const wedgeBones = guidance?.showWedge && !dimStudent ? deviations.slice(0, 1).map((d) => d.bone) : [];
 
   const studentJoints = student.frames[studentFrame] ?? student.frames[0] ?? [];
   // 코치를 내 발 위에 세운다 (오버레이 영상과 같은 기준). 그래야 두 골반 · 무릎의 차이가 곧 "어디로 옮기면 되는지" 다
   const coachRaw = sampleFrame(coach, coachFrame);
   const coachJoints = moveBy(coachRaw, feetOffset(studentJoints, student.jointNames, coachRaw, coach.jointNames));
 
-  // 카메라를 당길 점: 첫 화살표의 내 관절 (옮길 관절, 또는 돌릴 뼈의 시작 관절). 나란히 보기면 내 쪽으로 옮긴 위치
-  const first = arrows[0];
-  const anchor = !first
-    ? undefined
-    : first.kind === 'move'
-      ? studentJoints[student.jointNames.indexOf(first.joint)]
-      : studentJoints[boneJoints(student.jointNames, first.deviation.bone)?.[0] ?? -1];
+  // 카메라를 당길 점: 첫 부채꼴의 중심 관절. 나란히 보기면 내 쪽으로 옮긴 위치
+  const anchor = focus[0] ? studentJoints[wedgeJoints(student.jointNames, focus[0])?.[0] ?? -1] : undefined;
   const focusPoint: Vec3 | null = anchor ? [anchor[0] + meShift[0], anchor[1], anchor[2] + meShift[2]] : null;
+  // 구간 · 카드로 막 이동한 순간(focusKey)에만 다가간다. 재생하거나 다른 프레임으로 옮기면 처음 화면으로
+  const focusing = focusPoint !== null && focusKey !== null;
+  // 겹쳐 보기면 부채꼴이 정면으로 보이는 쪽으로 돈다. 나란히 보기는 처음 방향으로 (돌면 두 사람이 앞뒤로 겹친다)
+  const face =
+    layout === 'side'
+      ? view
+      : focus[0]
+        ? wedgeNormal(studentJoints, student.jointNames, coachJoints, coach.jointNames, focus[0])
+        : null;
 
   return (
     <div
@@ -198,7 +212,7 @@ export function SkeletonViewer({
           </span>
         )}
         */}
-        {segment && <ViewerBadges segment={segment} showLegend={arrows.length > 0} />}
+        {segment && <ViewerBadges segment={segment} showLegend={wedgeBones.length > 0} />}
         {/* flat: 톤 매핑 없이 재질 색 = CSS 토큰 색 (조명 세기는 Stage 에서 거기에 맞춘다) */}
         {/* stencil: SkeletonMesh 가 한 사람 안에서 한 픽셀을 한 번만 칠하는 데 쓴다 */}
         <Canvas
@@ -232,14 +246,14 @@ export function SkeletonViewer({
               castShadow={!dimStudent}
               layer={2}
             />
-            {arrows.length > 0 && guidance && (
-              <GuidanceArrows
+            {wedgeBones.length > 0 && guidance && (
+              <AngleWedges
                 student={studentJoints}
                 coach={coachJoints}
                 jointNames={student.jointNames}
                 coachJointNames={coach.jointNames}
-                arrows={arrows}
-                label={deviationCue(guidance.exercise, arrows[0].deviation).title}
+                bones={wedgeBones}
+                label={deviationCue(guidance.exercise, deviations[0]).title}
               />
             )}
           </group>
@@ -253,7 +267,13 @@ export function SkeletonViewer({
             // 바닥 아래로는 내려가지 않게
             maxPolarAngle={Math.PI * 0.49}
           />
-          <CameraFocus focusKey={focusPoint ? focusKey : null} point={focusPoint} home={home} />
+          {/* 다가갈 점이 없으면 처음 화면으로. 보기 방식을 바꿔도 (거리가 달라서) 처음 화면으로 다시 맞춘다 */}
+          <CameraFocus
+            focusKey={focusing ? `${focusKey}:${layout}` : `home:${layout}`}
+            point={focusing ? focusPoint : null}
+            home={home}
+            face={face}
+          />
         </Canvas>
       </div>
     </div>
