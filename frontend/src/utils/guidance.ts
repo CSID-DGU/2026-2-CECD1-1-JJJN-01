@@ -43,7 +43,7 @@ function josa(word: string, a: string, b: string): string {
 export interface Cue {
   /** 몸으로 옮길 수 있는 한 줄. 예: "더 깊이 앉으세요" */
   title: string;
-  /** 근거. 예: "왼쪽 허벅지 · 코치보다 아래로 21°" */
+  /** 근거. 예: "왼쪽 허벅지 · 코치보다 아래로 21°". 각도는 구간에서 가장 크게 달랐던 순간의 값이라 보여줄 때 그렇게 밝힌다 (takeaways) */
   detail: string;
   severity: Severity;
   deg: number;
@@ -92,7 +92,8 @@ export function deviationCue(exercise: ExerciseType, d: BoneDeviation): Cue {
     return { ...base, title: `${label} 각도를 코치에 맞추세요`, detail: `${label} · 코치와 ${deg}° 차이` };
   const fix = FIX_DIRECTION[d.direction];
   const title =
-    EXERCISE_CUES[exercise]?.[bonePart(d.bone)]?.[d.direction] ?? `${label}: ${DIRECTION_LABEL[fix]} ${deg}°`;
+    // 문구표에 없으면 "왼쪽 위팔: 위로". 제목은 3D 라벨에도 쓰여서 숫자를 넣지 않는다 (숫자는 구간 최대값이라 detail 에만)
+    EXERCISE_CUES[exercise]?.[bonePart(d.bone)]?.[d.direction] ?? `${label}: ${DIRECTION_LABEL[fix]}`;
   return { ...base, title, detail: `${label} · 코치보다 ${DIRECTION_LABEL[d.direction]} ${deg}°` };
 }
 
@@ -235,7 +236,7 @@ export interface TakeawayItem {
   title: string;
   detail: string;
   severity: Severity;
-  /** 눌렀을 때 보여줄 구간과 뼈 (뼈가 있으면 그 뼈 차이가 가장 큰 순간으로) */
+  /** 눌렀을 때 보여줄 구간과 뼈 (뼈가 있으면 그 뼈를 보여줄 순간으로: guidanceFrame) */
   segmentId: string;
   bone?: string;
 }
@@ -267,7 +268,7 @@ export function takeaways(
       let worst = cue.detail;
       const arrow = arrowFor(deviation);
       if (bodies && arrow.kind === 'move' && arrow.joint === 'pelvis') {
-        const k = guidanceFrame(segment, deviation, bodies.student, bodies.coach, bodies.fps);
+        const k = guidanceFrame(segment, deviation.bone, bodies.student, bodies.coach, bodies.fps);
         const gap = k === null ? null : pelvisGapCm(bodies.student, bodies.coach, k);
         if (gap !== null && Math.abs(gap) >= 2)
           worst = `엉덩이가 코치보다 ${Math.round(Math.abs(gap))}cm ${gap > 0 ? '높아요' : '낮아요'}`;
@@ -320,10 +321,16 @@ export function boneAngle(
 }
 
 /**
- * 구간 안에서 그 뼈가 코치와 가장 다른 재생 프레임 (구간을 누르면 이 순간을 보여준다).
+ * 편차를 보여줄 순간 (구간 · 카드를 누르면 여기로 간다) = 구간의 첫 프레임과
+ * 마지막 프레임 중 그 뼈가 코치와 더 다른 쪽. 하강이면 끝(바닥), 상승이면 시작(바닥)이 된다.
+ *
+ * 재생 순서(백엔드 step6)는 구간마다 두 사람을 같이 출발시키고, 각자 제 빠르기로 움직이다 먼저 끝난 쪽이 기다린다.
+ * 그래서 두 사람이 같은 체크포인트 자세에 있는 것은 구간의 양 끝뿐이고, 그 사이 프레임의 차이에는 빠르기 차이가
+ * 섞인다 (먼저 내려간 코치와 아직 내려가는 나를 비교하게 된다. 테스트 쌍의 첫 하강, 왼쪽 허벅지: 중간 48°, 끝 24°,
+ * 점수 21°). 채점(angleDiffDeg)은 같은 진행 지점끼리 비교해서 빠르기와 상관없고, 구간 양 끝에서는 두 비교가 같아진다.
  * student · coach 는 같은 재생 순서로 온다 (frameMap.coachFrame[k] = k).
  */
-export function peakFrame(
+export function guidanceFrame(
   segment: Segment,
   bone: string,
   student: SkeletonSequence,
@@ -333,46 +340,10 @@ export function peakFrame(
   if (!segment.studentRange) return null;
   const joints = boneJoints(student.jointNames, bone);
   const coachJoints = boneJoints(coach.jointNames, bone);
-  if (!joints || !coachJoints) return null;
-  const n = student.frames.length;
-  const from = Math.max(0, Math.round(segment.studentRange[0] * fps));
-  const to = Math.min(n - 1, Math.round(segment.studentRange[1] * fps) - 1);
-  let best: number | null = null;
-  let bestDeg = -1;
-  for (let k = from; k <= to; k++) {
-    if (!coach.frames[k]) continue;
-    const deg = boneAngle(student.frames[k], coach.frames[k], joints, coachJoints);
-    if (deg > bestDeg) [best, bestDeg] = [k, deg];
-  }
-  return best;
-}
-
-/** 구간 안에서 코치 골반이 가장 낮은 재생 프레임 (바닥 순간) */
-export function bottomFrame(segment: Segment, coach: SkeletonSequence, fps: number): number | null {
-  const pelvis = coach.jointNames.indexOf('pelvis');
-  const n = coach.frames.length;
-  if (!segment.studentRange || pelvis < 0 || n === 0) return null;
-  const from = Math.max(0, Math.round(segment.studentRange[0] * fps));
-  const to = Math.min(n - 1, Math.round(segment.studentRange[1] * fps) - 1);
-  let best: number | null = null;
-  for (let k = from; k <= to; k++) {
-    if (best === null || coach.frames[k][pelvis][1] < coach.frames[best][pelvis][1]) best = k;
-  }
-  return best;
-}
-
-/**
- * 편차를 보여줄 순간 (구간 · 카드를 누르면 여기로 간다).
- * 앉은 깊이는 바닥 순간(코치 골반이 가장 낮을 때): 하강 중간에는 코치가 더 빨리 내려가서 생긴 차이까지 섞여
- * 깊이가 부풀려진다 (테스트 쌍: 하강 중간 24cm, 바닥 15cm). 그 밖의 편차는 그 뼈가 코치와 가장 다른 순간.
- */
-export function guidanceFrame(
-  segment: Segment,
-  deviation: BoneDeviation,
-  student: SkeletonSequence,
-  coach: SkeletonSequence,
-  fps: number,
-): number | null {
-  if (isDepthDeviation(deviation)) return bottomFrame(segment, coach, fps);
-  return peakFrame(segment, deviation.bone, student, coach, fps);
+  const n = Math.min(student.frames.length, coach.frames.length);
+  if (!joints || !coachJoints || n === 0) return null;
+  const first = Math.min(n - 1, Math.max(0, Math.round(segment.studentRange[0] * fps)));
+  const last = Math.min(n - 1, Math.max(first, Math.round(segment.studentRange[1] * fps) - 1));
+  const at = (k: number) => boneAngle(student.frames[k], coach.frames[k], joints, coachJoints);
+  return at(last) >= at(first) ? last : first;
 }

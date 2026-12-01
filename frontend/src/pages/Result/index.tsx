@@ -48,7 +48,7 @@ export function ResultPage() {
     [result, currentSec],
   );
 
-  // 구간으로 이동: 차이 큰 뼈가 있으면 그 뼈가 가장 크게 달랐던 순간, 없으면 구간 시작.
+  // 구간으로 이동: 차이 큰 뼈가 있으면 그 뼈를 보여줄 순간(guidanceFrame), 없으면 구간 시작.
   // bone 이 null 이면 (타이밍 · 판정을 보러 온 경우) 뼈와 상관없이 구간 시작
   const jumpToSegment = useCallback(
     (segment: Segment, bone?: string | null) => {
@@ -64,7 +64,9 @@ export function ResultPage() {
             : guidedDeviations(segment, result.coachRetargeted, fps)[0];
       const focus = deviation?.bone;
       const peak =
-        result && deviation ? guidanceFrame(segment, deviation, result.student, result.coachRetargeted, fps) : null;
+        result && deviation
+          ? guidanceFrame(segment, deviation.bone, result.student, result.coachRetargeted, fps)
+          : null;
       const frame =
         peak ?? (segment.studentRange ? secondsToFrame(segment.studentRange[0], fps, frameCount) : player.frame);
       player.seek(frame);

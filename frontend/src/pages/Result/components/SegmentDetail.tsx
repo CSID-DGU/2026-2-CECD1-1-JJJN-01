@@ -88,9 +88,10 @@ export function SegmentDetail({ segment, exercise, guided }: SegmentDetailProps)
                 {boneLabel(d.bone)}
               </span>
               <span className="text-ink-muted tabular-nums">
+                {/* 각도는 구간에서 가장 크게 달랐던 순간의 값 (구간 내내 그만큼 다른 게 아니다) */}
                 {d.direction
-                  ? `코치보다 ${DIRECTION_LABEL[d.direction]} ${formatDegrees(d.angleDiffDeg)}`
-                  : `코치보다 ${formatDegrees(d.angleDiffDeg)} 차이`}
+                  ? `가장 클 때 코치보다 ${DIRECTION_LABEL[d.direction]} ${formatDegrees(d.angleDiffDeg)}`
+                  : `가장 클 때 코치와 ${formatDegrees(d.angleDiffDeg)} 차이`}
               </span>
             </li>
           ))}
