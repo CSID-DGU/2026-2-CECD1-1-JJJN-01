@@ -122,7 +122,7 @@ SUBST_STEPS = (40, 70)     # the substitute's amplitude (deg) at the bottom
 
 def build_b4():
     base = dict(reps=COACH_REPS, count=COACH_REPS, group="same", ladder=True, variants=LADDER)
-    out = {f"SUB{d}": dict(base, factor="subst", size=d, subst=dict(rep=REP, deg=d)) for d in SUBST_STEPS}
+    out = {f"SUB{d}": dict(base, factor="subst", size=d, subst=dict(rep=REP, deg=d), skip_reps=(REP,)) for d in SUBST_STEPS}
     for h in BOTTOM_HOLDS:
         out[f"HC{round(h * 10):02d}"] = dict(base, factor="coach_hold", size=h,
                                              coach=dict(holds=[dict(rep=REP, phase="B", at=0.5, sec=h)]))

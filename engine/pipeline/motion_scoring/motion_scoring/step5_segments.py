@@ -26,7 +26,7 @@ import numpy as np
 from .step1_preprocess import pose_dist
 from .step4_frame_align import DROPS
 
-PRIVATE = ("_c", "_s", "_wc", "_ws", "_tc", "_ts", "_short", "_untimed", "_mid")   # working keys, not in the output
+PRIVATE = ("_c", "_s", "_wc", "_ws", "_tc", "_ts", "_short", "_untimed", "_mid", "_both")   # working keys, not in the output
 
 
 def motion_summary(clip, t0, t1, ref_t=None, top=4):
@@ -135,8 +135,9 @@ def _hold(C, S, a):
     if "rest" in (ec.type, es.type):
         return []
     if ec.type == "pause" and es.type == "pause":
+        # both stop: timed in _timing, unless one stop is much shorter than the other (then missing / extra)
         return [dict(structure="match", coach_t=_span(C, ec.i0, ec.i1), student_t=_span(S, es.i0, es.i1),
-                     _c=(ec.i0, ec.i1), _s=(es.i0, es.i1))]
+                     _c=(ec.i0, ec.i1), _s=(es.i0, es.i1), _both=round(float(es.t), 3))]
     if ec.type == "pause":
         # the student only slows down here (shorter than pause_min_s): re-judged by the duration ratio
         # once the global tempo is known (short holds in _timing)
@@ -426,6 +427,25 @@ def _timing(units, res, cfg):
             u["hold"] = dict(coach_s=round(tc, 2), student_s=round(ts, 2), ratio=round(min(rel, 99.0), 2))
             if tc > 0 and tc * r_hold >= cfg.hold_missing_ratio * ts:
                 u.update(structure="match", coach_t=_span(C, *sh["c"]), _c=sh["c"], _tc=tc, _ts=ts)
+    # Both stop, but one far more briefly: the same ratios as above, so that a stop of about pause_min_s is
+    # judged the same whether it counted as a pause or not (a deadlift's rest on the floor of 0.3 s against
+    # 0.4 s: missing / match before, fast after). Missing if student stop < hold_missing_ratio x coach stop x
+    # global tempo; extra if coach stop x (the slower of global and local tempo) < hold_missing_ratio x
+    # student stop.
+    for u in units:
+        if u.get("_both") is None or u["structure"] != "match" or not cfg.hold_pause_ratio:
+            continue
+        tc, ts = u["_tc"], u["_ts"]
+        r_hold = max(r_global, local(u["_s"])) if cfg.hold_local_tempo else r_global
+        if ts < cfg.hold_missing_ratio * tc * r_global:
+            u.update(structure="missing", student_t=[u["_both"]] * 2, _s=None,
+                     hold=dict(coach_s=round(tc, 2), student_s=round(ts, 2), ratio=round(ts / (tc * r_global), 2)))
+        elif tc * r_hold < cfg.hold_missing_ratio * ts:
+            u.update(structure="extra", coach_t=None, _c=None,
+                     hold=dict(coach_s=round(tc, 2), student_s=round(ts, 2), ratio=round(ts / (tc * r_hold), 2)))
+        else:
+            continue
+        del u["_tc"], u["_ts"]
     lo, hi = cfg.rate_ok
     for u in units:
         u["timing"] = None

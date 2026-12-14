@@ -252,6 +252,9 @@ def b3_tables(t1, b3a, t2, b3b):
 
 
 # ---------------------------------------------------------------- B4
+SAID = ("substitution", "pose", "extra", "missing", "none")   # what the substituted repetition was called
+
+
 def b4_tables(rows):
     T, tol = reported(rows)
     out = []
@@ -263,14 +266,13 @@ def b4_tables(rows):
                 if not R:
                     continue
                 n = len(R)
-                said = {k: sum(r.get("sub_called") == k for r in R) / n for k in ("substitution", "pose", "extra", "none")}
-                body.append([c[3:] + "°", EXL[e], NAME[m]] + [f(said[k]) for k in ("substitution", "pose", "extra", "none")]
-                            + [f(mean(R, "rep_acc")), f(mean(R, "false_struct")), f(mean(R, "false_timing")),
-                               f(mean(R, "false_pose"))])
+                said = {k: sum(r.get("sub_called") == k for r in R) / n for k in SAID}
+                body.append([c[3:] + "°", EXL[e], NAME[m]] + [f(said[k]) for k in SAID]
+                            + [f(mean(R, "rep_acc_other")), f(mean(R, "false_other"))])
     out.append(("표 B4-1. 2번째 반복을 다른 동작으로 바꿨을 때 그 반복을 뭐라고 했나 (클립 비율, test 20시드). "
                 "스쿼트 → 굿모닝, 데드리프트 → 무릎 위주 앉기, 벤치프레스 → 플라이",
-                md(["바꾼 크기", "종목", "방법", "대체", "자세 다름", "추가", "판정 없음", "반복 판정 정확도",
-                    "허위 누락·추가", "허위 빠르기", "허위 자세"], body)))
+                md(["바꾼 크기", "종목", "방법", "대체", "자세 다름", "추가", "누락만", "판정 없음",
+                    "나머지 반복 판정 정확도", "나머지 허위 판정 (개/클립)"], body)))
     body = []
     for c in ("HC05", "HC10"):
         for e in EX:
@@ -279,7 +281,7 @@ def b4_tables(rows):
                 if not R:
                     continue
                 body.append([c[2] + "." + c[3] + " s", EXL[e], NAME[m],
-                             f"{total(R, 'hold_hit')} / {total(R, 'hold_n')}", f(mean(R, "rep_acc")),
+                             f"{total(R, 'hold_hit'):.0f} / {total(R, 'hold_n'):.0f}", f(mean(R, "rep_acc")),
                              f(mean(R, "false_struct")), f(mean(R, "false_timing")), f(mean(R, "false_pose"))])
     out.append(("표 B4-2. 코치만 2번째 반복의 최저점에서 멈췄을 때 (정지 누락). 검출 = 그 정지를 누락으로 낸 클립",
                 md(["코치 정지", "종목", "방법", "정지 누락 검출", "반복 판정 정확도", "허위 누락·추가", "허위 빠르기",

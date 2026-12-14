@@ -466,7 +466,8 @@ def verdict_counts(gt, units, crow, srow):
                         for u in units)
         out["sub_called"] = ("substitution" if covered(span, subs) >= 0.5 else
                              "extra" if covered(span, extra) >= 0.5 else
-                             "pose" if sum(overlap(span, f) for f in flagged) >= MIN_LABEL_S else "none")
+                             "pose" if sum(overlap(span, f) for f in flagged) >= MIN_LABEL_S else
+                             "missing" if miss_near else "none")
         out["sub_missing_too"] = float(miss_near)
     return out
 
