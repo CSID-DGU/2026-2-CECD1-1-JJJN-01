@@ -8,6 +8,7 @@ seeds of the same file (eval.summary.choose_tol: in the method's favour).
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -27,8 +28,12 @@ EXL = {"squat": "스쿼트", "deadlift": "데드리프트", "bench_press": "벤�
 
 
 def load(*parts):
-    p = RES.joinpath(*parts)
-    return S.load(p)
+    """results/<exp>/<file>; with BTAB_DIR=FINAL the same file name under results/FINAL/ (the final re-run of
+    every track on the final engine) when it is there"""
+    alt = os.environ.get("BTAB_DIR")
+    if alt and (RES / alt / parts[-1]).exists():
+        return S.load(RES / alt / parts[-1])
+    return S.load(RES.joinpath(*parts))
 
 
 def reported(rows, split="test", methods=LADDER + ("A", "O")):
