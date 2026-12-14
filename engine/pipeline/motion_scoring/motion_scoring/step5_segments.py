@@ -143,8 +143,9 @@ def _hold(C, S, a):
         return [dict(structure="missing", coach_t=_span(C, ec.i0, ec.i1), student_t=[round(es.t, 3)] * 2,
                      _c=(ec.i0, ec.i1), _s=None, _short=dict(c=(ec.i0, ec.i1), s=(es.i0, es.i1)))]
     if es.type == "pause":
+        # the coach only slows down here: the mirror case, re-judged in _timing the same way
         return [dict(structure="extra", coach_t=None, student_t=_span(S, es.i0, es.i1),
-                     _c=None, _s=(es.i0, es.i1))]
+                     _c=None, _s=(es.i0, es.i1), _short=dict(c=(ec.i0, ec.i1), s=(es.i0, es.i1)))]
     return []
 
 
@@ -336,16 +337,30 @@ def _timing(units, res, cfg):
     #   student slow-down / (coach pause x global tempo), not present / absent at pause_min_s:
     #   >= hold_missing_ratio -> a held pause (timed below like any match: ok, or fast = shorter);
     #   below -> stays missing. Both keep hold = {coach_s, student_s, ratio}.
+    # The same the other way round: a student pause where the coach only slows down briefly is an extra hold
+    # only if the coach's slow-down x global tempo is below hold_missing_ratio x the student's pause; otherwise
+    # both stop there and the student's stop is timed like any match (ok, or slow = longer). Whether a stop
+    # of about pause_min_s counts as a pause in one clip and not in the other is then no longer a verdict.
     for u in units:
         sh = u.get("_short")
-        if sh is None or u["structure"] != "missing" or u["_c"] != sh["c"]:
-            continue                                    # merged into a larger missing stretch: leave it
+        if sh is None or u["structure"] not in ("missing", "extra"):
+            continue
         tc = float(C.t[sh["c"][1]] - C.t[sh["c"][0]])
         ts = float(S.t[sh["s"][1]] - S.t[sh["s"][0]])
-        rel = ts / (tc * r_global) if tc > 0 else 0.0
-        u["hold"] = dict(coach_s=round(tc, 2), student_s=round(ts, 2), ratio=round(rel, 2))
-        if rel >= cfg.hold_missing_ratio:
-            u.update(structure="match", student_t=_span(S, *sh["s"]), _s=sh["s"], _tc=tc, _ts=ts)
+        if u["structure"] == "missing":
+            if u["_c"] != sh["c"]:
+                continue                                # merged into a larger missing stretch: leave it
+            rel = ts / (tc * r_global) if tc > 0 else 0.0
+            u["hold"] = dict(coach_s=round(tc, 2), student_s=round(ts, 2), ratio=round(rel, 2))
+            if rel >= cfg.hold_missing_ratio:
+                u.update(structure="match", student_t=_span(S, *sh["s"]), _s=sh["s"], _tc=tc, _ts=ts)
+        else:
+            if u["_s"] != sh["s"]:
+                continue                                # merged into a larger extra stretch: leave it
+            rel = ts / (tc * r_global) if tc > 0 else float("inf")
+            u["hold"] = dict(coach_s=round(tc, 2), student_s=round(ts, 2), ratio=round(min(rel, 99.0), 2))
+            if tc > 0 and tc * r_global >= cfg.hold_missing_ratio * ts:
+                u.update(structure="match", coach_t=_span(C, *sh["c"]), _c=sh["c"], _tc=tc, _ts=ts)
     lo, hi = cfg.rate_ok
     for u in units:
         u["timing"] = None

@@ -100,7 +100,8 @@ def turns(X: Clip, cfg: Config, stops, still):
     falls to 0.12-0.16 of the reference on a real clip, right at v_low, so a level test finds the same turn
     or not depending on tempo, noise and frame rate.
       shape      the dip is below dip_ratio x the lower of its two walls (_wall), and both walls are peaks
-                 of real movements (at least X.v_peak)
+                 of real movements: the higher at least X.v_peak, the lower at least wall_ratio x that (the
+                 way down is slower than the way up, and slower still in a repetition that stops short)
       direction  cos between the pose change over the half-movement before the dip and over the same time
                  after it (the nearer wall sets the time, so only what happens at the dip counts):
                    below dip_cos    the body goes back where it just came from: a turn
@@ -131,8 +132,8 @@ def turns(X: Clip, cfg: Config, stops, still):
         depth = float(v[i0:i1 + 1].min())
         floor = max(depth, X.v_low)                    # "as slow as this dip": as deep, or still
         pl, pr = _wall(v, i0, -1, floor, left), _wall(v, i1, +1, floor, right)
-        peak = min(v[pl], v[pr])
-        if peak < X.v_peak or depth > cfg.dip_ratio * peak:
+        peak, high = min(v[pl], v[pr]), max(v[pl], v[pr])
+        if high < X.v_peak or peak < cfg.wall_ratio * X.v_peak or depth > cfg.dip_ratio * peak:
             continue                                   # no real movement on one side, or not a clear dip
         k = min(m - pl, pr - m)
         d_in, d_out = pose[m] - pose[m - k], pose[m + k] - pose[m]

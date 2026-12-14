@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CP-DTW 3종목 실험 계획</title>
+<style>
+  :root {
+    --ink: #1c2330; --sub: #5b6676; --line: #dfe4ec; --bg: #f6f7fa; --card: #ffffff;
+    --accent: #1f6feb; --accent-bg: #eaf2ff; --warn: #9a5b00; --warn-bg: #fff6e0; --ok: #116b3c; --ok-bg: #e6f5ec;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.65;
+         font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; font-size: 15px; }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { font-size: 28px; margin: 0 0 6px; letter-spacing: -0.3px; }
+  h2 { font-size: 20px; margin: 44px 0 12px; padding-top: 18px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 22px 0 8px; }
+  p { margin: 8px 0; }
+  .meta { color: var(--sub); font-size: 13px; }
+  .lead { font-size: 16px; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent);
+          border-radius: 8px; padding: 14px 18px; margin: 18px 0; }
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 18px 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .card b { display: block; font-size: 26px; line-height: 1.2; }
+  .card span { color: var(--sub); font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line);
+          border-radius: 8px; overflow: hidden; margin: 10px 0 14px; font-size: 14px; }
+  th, td { padding: 8px 11px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { background: #eef1f6; font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .grid td { text-align: center; }
+  .grid td.rowh { text-align: left; font-weight: 600; background: #f3f5f9; }
+  .cell-ctl { background: #f7f8fb; }
+  .cell-key { background: var(--accent-bg); font-weight: 600; }
+  code { background: #eef1f6; padding: 1px 5px; border-radius: 4px; font-size: 13px; font-family: Consolas, "D2Coding", monospace; }
+  pre { background: #10151f; color: #e6ebf3; padding: 14px 16px; border-radius: 8px; overflow-x: auto; font-size: 13px; line-height: 1.55; }
+  pre code { background: none; color: inherit; padding: 0; }
+  .note { background: var(--warn-bg); border: 1px solid #f0d9a4; color: #5c3a00; border-radius: 8px; padding: 10px 14px; margin: 12px 0; font-size: 14px; }
+  .good { background: var(--ok-bg); border: 1px solid #b9e0c8; color: #0c4d2b; border-radius: 8px; padding: 10px 14px; margin: 12px 0; font-size: 14px; }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+  .m { color: var(--accent); font-weight: 700; }
+  ul, ol { margin: 6px 0; padding-left: 22px; }
+  li { margin: 3px 0; }
+  @media (max-width: 760px) { .cards { grid-template-columns: repeat(2, 1fr); } table { display: block; overflow-x: auto; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>CP-DTW 3종목 실험 계획</h1>
+<p class="meta">2026-12-13 · 스쿼트 · 데드리프트 · 벤치프레스 · <code>experiment/</code> · 계획 단계 (본 실험은 아직 돌리지 않았다)</p>
+
+<div class="note">
+  <b>실행 후 추가 (2026-12-13).</b> 본 실험을 돌렸다. 결과는 <code>report/report.html</code>. 이 계획은 투 트랙의 실험 1 이고, 실험 2 (자세 판정)와 전체 흐름은 <code>two_track_plan.md</code> 에 있다.
+  아래 "횟수가 달라지면 일반 DTW 는 무너진다"는 표현은 <b>"반복은 앞에서부터 순서대로 짝짓는다"는 채점 약속 기준에서만</b> 맞다.
+  누락 · 추가의 개수와 프레임 정렬은 두 방법이 같았고, 순서와 무관하게 갈린 곳은 "7회 + 얕은 반복 하나" 조건이었다.
+</div>
+
+<div class="lead">
+  <b>보이려는 것 한 문장.</b>
+  코치와 학생의 <b>반복 횟수가 같으면</b> 일반 DTW 도 CP-DTW 만큼 한다.
+  <b>횟수가 달라지는 순간</b> 일반 DTW 는 무너지고 CP-DTW 는 그대로 유지된다.
+  이 차이를 3종목에서, 조건 9개로만 보인다.
+</div>
+
+<div class="cards">
+  <div class="card"><b>3</b><span>종목 (스쿼트 · 데드리프트 · 벤치프레스)</span></div>
+  <div class="card"><b>9</b><span>조건 (2 × 3 설계, 기존 85개에서 축소)</span></div>
+  <div class="card"><b>2</b><span>비교 방법 (CP-DTW · 일반 DTW) + 확인용 1</span></div>
+  <div class="card"><b>810</b><span>코치–학생 쌍 (9 × 3 × 시드 30)</span></div>
+</div>
+
+<h2>1. 왜 이렇게 좁히나</h2>
+<p>11월 스쿼트 실험은 조건이 85개라 결과를 한눈에 보기 어려웠다. 이번에는 3종목 원본으로 작은 표본(시드 2–3개)을 먼저 돌려 보고, <b>두 방법이 실제로 갈리는 곳</b>만 남겼다.</p>
+<table>
+  <tr><th>사전 확인에서 본 것</th><th>설계에 반영한 것</th></tr>
+  <tr><td>횟수가 같은 조건(차이 없음 · 한 반복 느림 · 한 반복 가동 범위 부족)에서는 CP-DTW 와 일반 DTW 의 수치가 거의 같다</td>
+      <td>이 조건들은 <b>대조군</b>으로 쓴다. "차이는 반복 구조 처리에서만 온다"는 근거가 된다</td></tr>
+  <tr><td>횟수가 다르면(3회 · 7회) 3종목 모두에서 일반 DTW 의 구조 판정과 프레임 정렬이 크게 떨어진다</td>
+      <td>이것이 <b>본 실험</b>이다. 횟수 차이에 빠르기 · 자세 차이를 하나씩 얹어 판정이 유지되는지 본다</td></tr>
+  <tr><td>체크포인트 없이 Drop-DTW 만 쓴 변형은 일반 DTW 와 결과가 같았다</td>
+      <td>부품 끄기 실험은 이것 <b>하나만</b> 남긴다 (효과가 체크포인트 정렬에서 온다는 확인)</td></tr>
+  <tr><td>횟수는 모든 방법이 맞혔다 (11월 실험에서도 100%)</td>
+      <td>횟수 세기 기준(K)과 횟수 정확도는 뺀다</td></tr>
+</table>
+<p>실제 서비스에서도 학생이 코치 영상과 정확히 같은 횟수를 하는 경우는 드물다. 그래서 "횟수가 다를 때"가 가장 현실적인 조건이기도 하다.</p>
+
+<h2>2. 실험 설계 — 2 × 3</h2>
+<p>코치는 항상 5회다. 학생을 두 요인으로 바꾼다.</p>
+<table class="grid">
+  <tr><th></th><th>차이 없음</th><th>빠르기: 2번째 반복만 ×1.6 (느리게)</th><th>자세: 2번째 반복만 가동 범위 70%</th></tr>
+  <tr><td class="rowh">횟수 같음 (5회)<br><span class="tag">대조군</span></td>
+      <td class="cell-ctl">E0</td><td class="cell-ctl">T</td><td class="cell-ctl">P</td></tr>
+  <tr><td class="rowh">횟수 다름 — 3회 (2회 누락)<br><span class="tag">본 실험</span></td>
+      <td class="cell-key">C3</td><td class="cell-key">C3+T</td><td class="cell-key">C3+P</td></tr>
+  <tr><td class="rowh">횟수 다름 — 7회 (2회 추가)<br><span class="tag">본 실험</span></td>
+      <td class="cell-key">C7</td><td class="cell-key">C7+T</td><td class="cell-key">C7+P</td></tr>
+</table>
+<ul>
+  <li><b>실험 1 · 반복 구조</b> (C3, C7) — 누락 · 추가된 반복을 찾고, 나머지 반복을 제 짝에 맞추는가</li>
+  <li><b>실험 2 · 빠르기</b> (C3+T, C7+T) — 횟수가 달라도 느린 반복 하나를 그 반복에서 찾는가</li>
+  <li><b>실험 3 · 자세</b> (C3+P, C7+P) — 횟수가 달라도 자세가 다른 반복 하나를 그 반복에서 찾는가</li>
+  <li><b>대조</b> (E0, T, P) — 횟수가 같을 때 두 방법이 같은지, 차이가 없을 때 허위 판정이 얼마나 나오는지(바닥값)</li>
+</ul>
+<p>가동 범위 70% 는 세 종목에 공통인 오류로 골랐다: 스쿼트는 덜 앉기, 데드리프트는 바를 바닥까지 안 내리기, 벤치프레스는 가슴까지 안 내리기. 모든 관절을 락아웃(시작) 자세 쪽으로 30% 섞어서 만든다.</p>
+<p>시드는 조건마다 30개 (dev 10: 일반 DTW 의 허용 오차를 정하는 데만 사용 / test 20: 보고용, 한 번만 돌린다).</p>
+
+<h2>3. 데이터 — 종목별 원본</h2>
+<p>Remy 캐릭터의 1회 반복을 뽑아, 위상별로 길이를 바꾸고 이어 붙여 코치 · 학생을 만든다. 만들 때 "학생 몇 번째 프레임이 코치 몇 번째 프레임인지"와 넣은 차이를 정답으로 함께 저장한다. 세 원본 모두 60 fps, 뼈 67개, 키 1.75 m 다.</p>
+<table>
+  <tr><th>종목</th><th>원본</th><th>내려가기 D</th><th>최저점 B</th><th>올라오기 U</th><th>락아웃 S</th><th>주로 보는 뼈 (서비스와 동일)</th></tr>
+  <tr><td>스쿼트</td><td><code>air_squat_src.npz</code> (1–112)</td><td>1–46</td><td>46–53</td><td>53–88</td><td>88–112</td><td>몸통 · 양 허벅지 · 양 정강이</td></tr>
+  <tr><td>데드리프트</td><td><code>deadlift_src.npz</code> (1–192)</td><td>12–84</td><td>84–102</td><td>102–162</td><td>162–192</td><td>몸통 · 양 허벅지 · 양 정강이</td></tr>
+  <tr><td>벤치프레스</td><td><code>bench_press_src.npz</code> (1–180)</td><td>12–90</td><td>90–100</td><td>100–150</td><td>150–180</td><td>양 위팔 · 양 아래팔</td></tr>
+</table>
+<ul>
+  <li>반복 간 변동은 11월 실험과 같다: 위상 길이 ±8%, 가동 범위 ×0.94–1.00, 팔 각도 ±4°. 클립 앞뒤에 1초 정지, 반복 사이 락아웃 0.6초.</li>
+  <li>벤치프레스 · 데드리프트는 크기를 다시 맞추지 않고 뽑았다 (<code>--keep-scale</code>). 벤치프레스 1프레임은 누운 자세라 메시 높이로 키를 맞추면 1.6배로 커지기 때문이다.</li>
+  <li>범위는 관절 좌표 입력의 CP-DTW 다. 영상 → 관절 추정(WHAM)과 리타게팅(PAN)은 넣지 않는다. 앞단 오차와 알고리즘 성능을 섞지 않기 위해서다.</li>
+</ul>
+
+<h2>4. 비교 방법</h2>
+<table>
+  <tr><th>기호</th><th>방법</th><th>설정</th><th>역할</th></tr>
+  <tr><td class="m">M</td><td>CP-DTW</td><td>지금 서비스 설정 그대로: 자동 τ + 종목별 주동 뼈 가중치 (주동 1, 나머지 0.3), 좌우 반전 시도</td><td>평가 대상</td></tr>
+  <tr><td><b>D1</b></td><td>일반 DTW</td><td>M 과 같은 특징 · 같은 프레임 비용 · 같은 판정 규칙. 클립 전체를 DTW 한 번으로 맞추고, 체크포인트는 경로를 따라 짝짓는다</td><td>기준선. 차이를 "체크포인트 정렬"에만 남긴다</td></tr>
+  <tr><td>A</td><td>체크포인트 없이 Drop-DTW</td><td>앵커 없이 클립 전체에 Drop-DTW 한 번</td><td>확인용. 표에 한 줄만</td></tr>
+</table>
+<div class="note">
+  D1 은 약한 기준선이 아니다. 체크포인트 검출과 구간 판정 규칙을 M 에서 그대로 빌려 쓰고, 경로 → 짝 변환 허용 오차도 dev 시드에서 D1 에 가장 유리한 값으로 정한다. 그래서 여기서 나는 차이는 정렬 방식의 차이라고 말할 수 있다.
+</div>
+<p>11월 실험의 <code>pose_trim=0.3</code> 은 엔진에서 주동 뼈 가중치로 바뀌었다. 이번 실험은 백엔드가 쓰는 설정을 그대로 가져온다.</p>
+
+<h2>5. 지표 — 5개만</h2>
+<table>
+  <tr><th>지표</th><th>뜻</th><th>보는 조건</th><th>좋은 방향</th></tr>
+  <tr><td><b>반복 판정 정확도</b> <span class="tag">대표</span></td><td>반복 하나하나에 붙은 판정(일치 · 누락 · 추가 · 느림 · 자세 다름)이 정답과 같은 비율. 사용자가 보는 단위로 한 숫자</td><td>9개 전부</td><td>↑ 1.0</td></tr>
+  <tr><td>구조 F1</td><td>누락 · 추가된 반복을 맞혔는가 (반복 단위)</td><td>C3, C7 계열</td><td>↑ 1.0</td></tr>
+  <tr><td>정렬 정확도 (Acc@100ms)</td><td>학생 프레임의 대응 코치 프레임이 정답과 0.1초 이내인 비율. 판정이 틀린 <b>원인</b>을 보여 준다</td><td>9개 전부</td><td>↑ 1.0</td></tr>
+  <tr><td>차이 검출</td><td>느리게 한 반복을 slow 로 잡은 비율 / 가동 범위가 부족한 구간을 자세 차이로 잡은 비율(검출률)과 정상 구간을 잘못 잡은 비율(오경보율)</td><td>T · P 계열</td><td>검출 ↑ · 오경보 ↓</td></tr>
+  <tr><td>분당 허위 판정 수</td><td>정답에 없는 누락 · 추가 · 빠르기 · 자세 판정의 수</td><td>9개 전부 (E0 = 바닥값)</td><td>↓ 0</td></tr>
+</table>
+<p>반복 판정 정확도만 새로 만든다. 나머지는 11월 실험의 채점 코드를 그대로 쓴다. 통계는 test 시드 20개의 평균과 부트스트랩 95% 신뢰구간, 방법 간 차이는 같은 쌍끼리 Wilcoxon 검정(Holm 보정)이다.</p>
+
+<h2>6. 사전 가설과 사전 확인 결과</h2>
+<p>가설은 방향만 적는다. 수치 목표가 아니다.</p>
+<table>
+  <tr><th>가설</th><th>내용</th></tr>
+  <tr><td>H0 (대조)</td><td>횟수가 같으면 M 과 D1 은 모든 지표에서 차이가 없다</td></tr>
+  <tr><td>H1 (구조)</td><td>횟수가 다르면 구조 F1 · 정렬 정확도는 M &gt; D1, 허위 구조 판정은 M &lt; D1. 3종목 모두</td></tr>
+  <tr><td>H2 (빠르기)</td><td>M 의 느린 반복 검출은 횟수가 달라도 횟수가 같을 때와 같다. D1 은 반복 판정 정확도에서 뒤진다</td></tr>
+  <tr><td>H3 (자세)</td><td>M 의 자세 검출률은 횟수가 달라도 유지된다. D1 은 반복이 더 많은 쪽(7회)에서 오류 반복을 놓친다</td></tr>
+</table>
+
+<h3>사전 확인 (시드 3개, 참고용 — 본 실험 수치가 아니다)</h3>
+<p>횟수 같음 = T · P (종목당 6쌍), 횟수 다름 = C3 · C7 · C3+T · C7+T · C3+P · C7+P (종목당 18쌍). D1 의 허용 오차는 종목별로 D1 에 가장 유리한 값.</p>
+<table>
+  <tr><th rowspan="2">종목</th><th rowspan="2">횟수</th><th colspan="2" class="num">구조 F1 ↑</th><th colspan="2" class="num">정렬 정확도 ↑</th><th colspan="2" class="num">허위 구조 판정 (클립당) ↓</th></tr>
+  <tr><th class="num">M</th><th class="num">D1</th><th class="num">M</th><th class="num">D1</th><th class="num">M</th><th class="num">D1</th></tr>
+  <tr><td rowspan="2">스쿼트</td><td>같음</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.93</td><td class="num">0.94</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+  <tr><td><b>다름</b></td><td class="num m">1.00</td><td class="num">0.31</td><td class="num m">0.81</td><td class="num">0.34</td><td class="num m">0.00</td><td class="num">1.00</td></tr>
+  <tr><td rowspan="2">데드리프트</td><td>같음</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.90</td><td class="num">0.89</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+  <tr><td><b>다름</b></td><td class="num m">1.00</td><td class="num">0.25</td><td class="num m">0.75</td><td class="num">0.36</td><td class="num m">0.00</td><td class="num">1.00</td></tr>
+  <tr><td rowspan="2">벤치프레스</td><td>같음</td><td class="num">0.83</td><td class="num">0.83</td><td class="num">0.92</td><td class="num">0.90</td><td class="num">0.67</td><td class="num">0.67</td></tr>
+  <tr><td><b>다름</b></td><td class="num m">0.97</td><td class="num">0.31</td><td class="num m">0.74</td><td class="num">0.42</td><td class="num m">0.39</td><td class="num">1.28</td></tr>
+</table>
+<div class="good">H0 · H1 의 방향은 3종목 모두에서 보였다. 확인용 방법 A 는 모든 조건에서 D1 과 같은 값이었다.</div>
+<div class="note">
+  <b>사전 확인에서 같이 나온, 유리하지 않은 점 — 본 실험에서 그대로 보고한다</b>
+  <ul>
+    <li>느린 반복(×1.6)은 횟수가 달라도 <b>두 방법 모두</b> 잡았다. 빠르기는 검출률만으로는 차이가 나지 않을 수 있다. 차이는 허위 판정 수와 반복 판정 정확도에서 볼 것으로 예상한다.</li>
+    <li>자세 검출률은 스쿼트 · 벤치프레스에서 두 방법이 같았고(0.67), 데드리프트에서만 M 0.75 · D1 0.56 이었다. D1 은 7회 조건에서 오류 구간을 잡지 못했거나(데드리프트), 채점할 구간이 나오지 않았다(스쿼트 · 벤치프레스).</li>
+    <li>벤치프레스는 횟수가 같아도 허위 구조 판정이 나온다 (두 방법 공통): 느린 반복에서 '추가' 구간이 하나 나오고(올라오는 중 한 번 느려지는 곳이 정지로 잡힌 것으로 추정), 가동 범위가 부족한 반복이 있는 쌍 일부에서 학생 쪽 체크포인트가 하나 덜 잡혀 '누락'이 나왔다. 두 방법이 함께 쓰는 체크포인트 검출 단계에서 생기므로 정렬 방식의 차이는 아니다. 원인은 구현 때 먼저 확인한다.</li>
+    <li>잡음이 없는 합성 데이터라 자동 τ 가 하한(3.0°)에 붙는다. 자세 검출 수치는 이 값에 좌우된다.</li>
+  </ul>
+</div>
+
+<h2>7. 결과를 보여 주는 방식</h2>
+<ul>
+  <li><b>표 1개</b> — 종목 3 × (횟수 같음 / 다름) × 방법 2, 열은 지표 5개. 위 사전 확인 표와 같은 모양.</li>
+  <li><b>그림 3개</b> — ① 실험 1: 종목별 구조 F1 (M · D1) ② 정렬 정확도가 "횟수 같음 → 다름"에서 얼마나 떨어지는가 (방법별 기울기) ③ 조건별 분당 허위 판정 수.</li>
+  <li>대표 사례 1쌍(종목당)의 정렬 경로 그림은 부록으로 둔다.</li>
+</ul>
+<p>결과는 <code>experiment/report/report.html</code> 한 장으로 낸다. 결과보고서의 평가 수치(영문 · 국문 요약, 표 1, 5.3, 6.1, 6.2)는 이 결과가 나온 뒤 한 번에 맞춘다.</p>
+
+<h2>8. 환경과 폴더 정리 (완료)</h2>
+<h3>가상환경</h3>
+<pre><code>cd experiment
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt     # numpy 2.5.5, scipy 1.18.1
+.venv\Scripts\python run.py --jobs 8                        # 본 실험 (구현 후)</code></pre>
+<ul>
+  <li><code>experiment/.venv</code> 를 만들었다 (Python 3.14.2). 기존 <code>requirements.txt</code> 의 numpy 1.26.4 · scipy 1.13.1 은 Python 3.14 용 배포본이 없어 위 버전으로 바꿨다.</li>
+  <li>이 환경에서 엔진 채점 테스트 33개가 모두 통과했고, 기존 실험 코드도 지금 엔진으로 오류 없이 돈다.</li>
+  <li>원본 추출은 Blender 5.3 으로 끝냈다. 다시 뽑을 일은 없다:
+    <code>blender -b --factory-startup -P extract/dump_fbx.py -- "Deadlift.fbx" data/source/deadlift_src.npz --keep-scale</code></li>
+</ul>
+<h3>정리한 것</h3>
+<table>
+  <tr><th>대상</th><th>처리</th><th>이유</th></tr>
+  <tr><td><code>data/coach</code>, <code>data/samples</code> (640 MB, 파일 2,610개)<br><code>results/</code> (37 MB), <code>report/</code></td>
+      <td><code>archive/squat_v1_2026-11-20.zip</code> 하나로 묶고 원래 자리에서는 뺐다 (파일 2,622개, 크기 · CRC 확인)</td>
+      <td>11월 스쿼트 단독 실험의 산출물. 새 실험이 같은 폴더에 쓰므로 섞이지 않게 분리</td></tr>
+  <tr><td><code>.DS_Store</code> 2개</td><td>삭제</td><td>macOS 가 만든 메타 파일</td></tr>
+  <tr><td>FBX 3개, <code>data/source/</code>, 코드, <code>feedback.md</code>, <code>README.md</code></td><td>그대로</td><td>원본과 재사용할 코드</td></tr>
+  <tr><td><code>.gitignore</code></td><td><code>archive/</code> 추가</td><td>665 MB 압축 파일이 커밋되지 않게</td></tr>
+</table>
+<div class="note">
+  샘플은 이미 압축된 형식(npz)이라 묶어도 용량은 거의 줄지 않는다 (702 MB → 665 MB). 이 샘플은 코드와 시드로 다시 만들 수 있으므로, 11월 결과를 다시 볼 일이 없다면 zip 을 지우는 것이 실제 용량 정리다. 지우지는 않았다.
+</div>
+
+<h2>9. 구현 순서</h2>
+<ol>
+  <li><b>종목 프로필</b> — 원본 파일 · 위상 프레임 · 주동 뼈를 한 곳에 두고, 생성기(<code>gen/timeline.py</code>, <code>gen/build.py</code>)의 스쿼트 전용 상수를 여기서 읽게 한다. 골반 높이로 재던 "깊이"는 락아웃 자세에서의 거리로 바꾼다 (벤치프레스는 골반이 움직이지 않는다).</li>
+  <li><b>조건 9개</b> — <code>conditions.py</code> 를 2 × 3 설계로 교체. 오류 범위 "n번째 반복만"은 넣어 두었다.</li>
+  <li><b>방법</b> — <code>methods/</code> 의 서비스 설정을 지금 백엔드 설정(자동 τ + 주동 뼈 가중치)으로 맞추고, D1 · A 에도 같은 가중치를 준다.</li>
+  <li><b>지표</b> — 반복 판정 정확도 추가. 나머지는 그대로.</li>
+  <li><b>생성기 검증</b> — 변동 · 차이가 없으면 정답 대응이 항등이고, 정답 경로로 채점하면 정렬 지표가 만점인지 종목별로 확인.</li>
+  <li><b>실행 · 보고</b> — dev 로 D1 허용 오차 결정 → test 한 번 실행 → 표 1개 · 그림 3개의 <code>report.html</code>.</li>
+</ol>
+
+<h2>10. 하지 않는 것과 한계</h2>
+<ul>
+  <li><b>뺀 조건</b> — 전체 템포 배율, 반복 사이 멈춤, 오류 크기 단계별 감도 곡선, 팔 표지(tag), 부품 끄기 4종, 횟수 세기 기준. 11월 결과는 <code>archive/</code> 와 <code>feedback.md</code> 에 남아 있다.</li>
+  <li><b>누락 위치</b> — 반복이 서로 같으므로 "앞에서부터 짝짓고 남는 끝이 누락 · 추가"라는 약속으로 채점한다. 11월 표지 실험에서 CP-DTW 는 처음 · 중간에서 빠진 반복의 위치를 맞히지 못했다 (<code>archive/code_v1_2026-11-20.zip</code> 의 <code>feedback.md</code> 1번). 이번 실험은 이 약점을 다루지 않으며, 보고서에 한계로 적는다.</li>
+  <li><b>합성 데이터</b> — Remy 한 캐릭터, 잡음 없는 관절 좌표다. 실제 영상 경로(WHAM → PAN → CP-DTW)의 수치가 아니다. 관절 잡음을 넣은 반복 실험은 시간이 남을 때의 보조 실험으로만 둔다.</li>
+  <li><b>자세 오류 1종</b> — 가동 범위 부족만 본다. 무릎 모임 · 상체 숙임 같은 종목별 오류의 감도는 범위 밖이다.</li>
+</ul>
+
+</main>
+</body>
+</html>

@@ -81,7 +81,7 @@ def estimate_tau(C: Clip, cfg: Config):
     if len(again) < 3:
         reach = float(pose_dist(C.b, ev[0].pose, C.w, trim=cfg.pose_trim).max())
         return None, max(cfg.kappa_min, reach / cfg.tau_deg)
-    tau = float(np.clip(cfg.tau_gain * np.median(again), *cfg.tau_range))
+    tau = float(np.clip(cfg.tau_gain * np.percentile(again, cfg.tau_pct), *cfg.tau_range))
     kappa = max(cfg.kappa_min, float(np.median([d for d in step if d >= cfg.same_place * move])) / tau)
     return tau, kappa
 

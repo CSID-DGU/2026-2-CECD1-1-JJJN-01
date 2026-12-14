@@ -29,6 +29,11 @@ class Config:
 
     # --- checkpoints: reversals (speed dips at which one movement ends and another begins)
     v_peak: float = 0.5              # a speed peak of a real movement is at least this
+    wall_ratio: float = 0.6          # at a reversal one of the two movements may be slower than that: at least
+                                     # wall_ratio x v_peak, if the other one reaches v_peak. A lift is lowered
+                                     # more slowly than it is raised (a bench press: half the speed), and a
+                                     # repetition that does not go all the way down is slower again, so its
+                                     # descent peaks right at v_peak and the turn at the bottom was lost with it
     dip_ratio: float = 0.7           # the speed dips below dip_ratio x the lower of its two neighbouring peaks
                                      # (real squat turns: 0.15-0.4; a loose bound, the direction decides) ...
     dip_cos: float = -0.3            # ... and the pose goes back where it came from: cos(change before, change
@@ -49,7 +54,11 @@ class Config:
     tau_deg: float = 4.05            # "same pose" tolerance = p95 of coach-vs-coach matched d
     kappa: float = 5.8               # drop threshold = kappa * tau
     auto_tau: bool = False           # estimate tau, kappa from the coach's own repetitions (pipeline.estimate_tau):
-    tau_gain: float = 1.3            #   tau = tau_gain x median distance between two visits to the same place ...
+    tau_gain: float = 1.3            #   tau = tau_gain x the distance between two visits to the same place ...
+    tau_pct: float = 100.0           #   ... this percentile of it over the coach's visits (100 = the largest: what
+                                     #   the coach's own repetitions differ by is never a difference. It was the
+                                     #   median, 50: with noisy joints half of the coach's own repetitions were
+                                     #   then further apart than "the same pose") ...
     tau_range: tuple = (3.0, 15.0)   #   ... kept inside this range (deg)
     same_place: float = 0.5          #   same place = closer than same_place x one movement (the median distance
                                      #   between consecutive checkpoints)
