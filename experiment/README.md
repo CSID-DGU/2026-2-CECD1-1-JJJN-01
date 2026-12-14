@@ -1,6 +1,6 @@
 # experiment — CP-DTW 3종목 실험
 
-스쿼트 · 데드리프트 · 벤치프레스에서 CP-DTW(`engine/pipeline/motion_scoring`)와 일반 DTW 를 비교한다.
+스쿼트 · 데드리프트 · 벤치프레스에서 CP-DTW(`engine/pipeline/motion_scoring`)를 선행 기술 방식(① 프레임 전체 DTW)과 비교하고, CP-DTW 를 구성 요소로 나눠 잰다 (② DTW 짝짓기 · ③ 방문 순번 뺌 · ④ CP-DTW, `logs/FINAL.md`).
 DTW 부분만 본다 (영상 → 관절 추정, 리타게팅은 넣지 않는다). 엔진 코드는 고치지 않고 그대로 불러 쓴다.
 
 - 계획: [two_track_plan.md](two_track_plan.md) (실험 1 상세: [plan.html](plan.html)) · 결과: [report/report.html](report/report.html) · 보완 계획: [feedback.md](feedback.md)
@@ -13,7 +13,7 @@ DTW 부분만 본다 (영상 → 관절 추정, 리타게팅은 넣지 않는다
 | --- | --- | --- |
 | 질문 | 반복 구조가 다를 때 누가 맞게 짝짓는가 | 자세가 다른 곳을 얼마나 작은 크기부터, 어느 부위로, 몇 도로 찾는가 |
 | 조건 | 횟수(5 / 3 / 7회) × 차이(없음 / 느린 반복 / 얕은 반복) = 9개 | 5회 고정. 2 · 4번째 반복에 가동 범위 90–60% 또는 주동 부위 오류 10–30°, 잡음 없음 / σ 0.5 cm = 16개 |
-| 방법 | M (CP-DTW, 서비스 설정) 대 D1 (일반 DTW) · A (Drop-DTW만) · O (정답 경로) | M 하나 |
+| 방법 | M (CP-DTW, 서비스 설정) 대 D1 (DTW 짝짓기: CP-DTW 판정 + 프레임 DTW 경로로 체크포인트 짝짓기) · A (Drop-DTW만) · O (정답 경로) | M 하나 |
 | 쌍 수 | 3종목 × 9 × 시드 30 = 810 | 3종목 × 16 × 시드 30 = 1,440 |
 
 시드는 dev 10개(고르는 데 쓴다) · test 20개(보고한다).

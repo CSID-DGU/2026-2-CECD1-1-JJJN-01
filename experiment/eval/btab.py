@@ -21,7 +21,7 @@ from .stats import holm, mean_ci, paired_p
 HERE = Path(__file__).resolve().parents[1]
 RES = HERE / "results"
 LADDER = ("F", "D1", "M0", "M")
-NAME = {"F": "① 프레임 전체 DTW", "D1": "② 일반 DTW", "M0": "③ CP-DTW − 방문 순번", "M": "④ CP-DTW",
+NAME = {"F": "① 프레임 전체 DTW", "D1": "② DTW 짝짓기", "M0": "③ CP-DTW − 방문 순번", "M": "④ CP-DTW",
         "A": "Drop-DTW만", "O": "정답 경로"}
 EX = S.EXERCISES
 EXL = {"squat": "스쿼트", "deadlift": "데드리프트", "bench_press": "벤치프레스"}

@@ -90,7 +90,7 @@ def before_after_p(T, key, **where):
 
 
 pf = lambda p: "–" if p is None else "< 0.001" if p < 0.001 else f"{p:.3f}"
-tag = lambda meth: "<span class=m>CP-DTW</span>" if meth == "M" else "일반 DTW"
+tag = lambda meth: "<span class=m>CP-DTW</span>" if meth == "M" else "DTW 짝짓기"
 NOISE = {0.0: "없음", NOISE_CM: f"σ {NOISE_CM} cm"}
 EXPECT = {5: 11, 3: 7, 7: 15}                         # checkpoints of a clip with n repetitions
 
@@ -152,10 +152,10 @@ def sweep_row(p):
 
 # ---------------------------------------------------------------- figures
 groups6 = [f"{LABEL[e]} · {GROUP[g]}" for e in S.EXERCISES for g in S.GROUPS]
-fig1 = charts.grouped_bars("반복 판정 정확도 (순서 약속 기준, 수정 후)", groups6, ["CP-DTW", "일반 DTW"],
+fig1 = charts.grouped_bars("반복 판정 정확도 (순서 약속 기준, 수정 후)", groups6, ["CP-DTW", "DTW 짝짓기"],
                            [[m(A1, "rep_acc", exercise=e, group=g, method=meth) for e in S.EXERCISES for g in S.GROUPS]
                             for meth in ("M", "D1")], w=860, h=300)
-fig2 = charts.grouped_bars("C7+P: 얕은 반복을 '추가'로 돌린 비율 (수정 후)", [LABEL[e] for e in S.EXERCISES], ["CP-DTW", "일반 DTW"],
+fig2 = charts.grouped_bars("C7+P: 얕은 반복을 '추가'로 돌린 비율 (수정 후)", [LABEL[e] for e in S.EXERCISES], ["CP-DTW", "DTW 짝짓기"],
                            [[m(A1, "diff_rep_extra", exercise=e, cond="C7+P", method=meth) for e in S.EXERCISES]
                             for meth in ("M", "D1")], w=560, h=280)
 sizes = {"rom": ROM_STEPS, "main": X_STEPS}
@@ -291,7 +291,7 @@ HTML = f"""<!DOCTYPE html>
 
 <div class="lead"><b>결과 네 줄</b>
 <ol>
-  <li><b>실험 1 (정렬).</b> 횟수가 같으면 CP-DTW 와 일반 DTW 는 같다. 횟수가 다르면 "앞에서부터 순서대로 짝짓는다"는 기준에서 CP-DTW 만 맞는다 (반복 판정 정확도 {rng(A1, 'rep_acc', 'M', group='diff')} 대 {rng(A1, 'rep_acc', 'D1', group='diff')}). 순서와 무관하게 남는 차이는 하나다: 7회 중 하나가 얕을 때 일반 DTW 는 그 반복을 {frac(discard['after']['D1'])}쌍에서 '추가'로 돌린다 (CP-DTW {frac(discard['after']['M'])}).</li>
+  <li><b>실험 1 (정렬).</b> 횟수가 같으면 CP-DTW 와 DTW 짝짓기 는 같다. 횟수가 다르면 "앞에서부터 순서대로 짝짓는다"는 기준에서 CP-DTW 만 맞는다 (반복 판정 정확도 {rng(A1, 'rep_acc', 'M', group='diff')} 대 {rng(A1, 'rep_acc', 'D1', group='diff')}). 순서와 무관하게 남는 차이는 하나다: 7회 중 하나가 얕을 때 DTW 짝짓기 는 그 반복을 {frac(discard['after']['D1'])}쌍에서 '추가'로 돌린다 (CP-DTW {frac(discard['after']['M'])}).</li>
   <li><b>실험 2 (자세 판정).</b> 잡음이 없으면 정상 반복 오경보율은 {rng(T2['before'], 'pose_rep_far', 'M', noise_cm=0.0)} 로 낮고, 스쿼트 · 데드리프트는 20° 이상 · 가동 범위 80% 이하의 오류를 모두 찾는다. 수정 전 엔진은 벤치프레스의 가동 범위 60% 반복을 {f2(m(T2['before'], 'pose_rep_recall', exercise='bench_press', cond='V-R60'))} 만 찾았다. 관절 좌표에 σ {NOISE_CM} cm 잡음을 넣자 수정 전 엔진은 정상 반복의 {rng(T2['before'], 'pose_rep_far', 'M', noise_cm=NOISE_CM)} 에 자세 판정을 붙였다.</li>
   <li><b>코드 수정 3건.</b> ① 얕은 반복의 방향 전환 검출 ② 정지 판정의 비대칭 ③ 자세 허용 오차 τ 의 추정. 벤치프레스 얕은 반복의 누락은 {frac(miss['before'])} → {frac(miss['after'])}쌍, 잡음 조건의 오경보율은 {rng(T2['before'], 'pose_rep_far', 'M', noise_cm=NOISE_CM)} → {rng(T2['after'], 'pose_rep_far', 'M', noise_cm=NOISE_CM)} 이 됐다.</li>
   <li><b>대가와 남은 것.</b> τ 가 커지면서 가장 작은 오류(10°)의 검출률은 {small('before')} → {small('after')} 로 내려갔다. 벤치프레스의 가동 범위 60% + 잡음 조건은 여전히 구조 판정이 깨진다 ({frac(r60n['after'])}쌍).</li>
@@ -304,25 +304,25 @@ HTML = f"""<!DOCTYPE html>
 <tr><td>넣는 차이</td><td>없음 / {REP}번째 반복 ×{SLOW} 느리게 (T) / {REP}번째 반복 가동 범위 {int(ROM * 100)}% (P)</td>
     <td>{' · '.join(map(str, ERR_REPS))}번째 반복에만: 가동 범위 {' / '.join(xl['rom'])}, 주동 부위 오류 {' / '.join(xl['main'])}. 나머지 반복과 락아웃 자세는 정상</td></tr>
 <tr><td>조건 수</td><td>9개</td><td>8개 × 잡음 2단계 (없음 / 관절 좌표마다 σ {NOISE_CM} cm, 프레임마다 독립) = 16개</td></tr>
-<tr><td>방법</td><td>CP-DTW (서비스 설정) 대 일반 DTW (같은 특징 · 같은 판정, 경로를 따라 체크포인트를 짝지음)</td><td>CP-DTW (서비스 설정) 하나. 비교 대상 없이 판정 단계의 성능을 잰다</td></tr>
+<tr><td>방법</td><td>CP-DTW (서비스 설정) 대 DTW 짝짓기 (CP-DTW 의 특징 · 판정을 그대로 쓰고 체크포인트만 프레임 DTW 경로로 짝지음. 독립된 DTW 짝짓기 가 아니라 CP-DTW 의 짝짓기 단계만 바꾼 변형이다)</td><td>CP-DTW (서비스 설정) 하나. 비교 대상 없이 판정 단계의 성능을 잰다</td></tr>
 <tr><td>쌍 수</td><td>3종목 × 9 × 시드 30 = {n1}</td><td>3종목 × 16 × 시드 30 = {n2}</td></tr></table>
 <ul>
-  <li><b>시드</b> — dev {len(DEV)}개로 고를 것을 고르고 (일반 DTW 의 허용 오차, 엔진 수정 내용과 설정값), test {len(TEST)}개로 보고한다. test 는 수정 전에 한 번, 수정 후에 한 번 돌렸다.</li>
+  <li><b>시드</b> — dev {len(DEV)}개로 고를 것을 고르고 (DTW 짝짓기 의 허용 오차, 엔진 수정 내용과 설정값), test {len(TEST)}개로 보고한다. test 는 수정 전에 한 번, 수정 후에 한 번 돌렸다.</li>
   <li><b>생성기 검증</b> — 3종목 모두 정답 경로로 채점하면 정렬 정확도가 0.99 이상, 클립을 자기 자신과 비교하면 판정이 0개다 (<code>check_setup.py</code>).</li>
   <li>아래 표에서 "a → b" 는 수정 전 → 수정 후이고, 0.05 이상 바뀐 칸을 굵게 적었다.</li>
 </ul>
 
-<h2>2. 실험 1 — 정렬: CP-DTW 대 일반 DTW (수정 후 엔진)</h2>
-<div class="note"><b>읽는 법.</b> 반복이 서로 같아서 "처음 두 번이 빠졌다"와 "끝 두 번이 빠졌다"는 자세만으로 구별되지 않는다. 왼쪽 네 지표는 "앞에서부터 순서대로 짝짓고 남는 끝이 누락 · 추가"라는 약속으로 채점하고, 오른쪽 세 지표는 그 약속과 무관하다. 일반 DTW 의 낮은 점수는 대부분 다른 자리에 놓았기 때문이지 깨졌기 때문이 아니다.</div>
+<h2>2. 실험 1 — 정렬: CP-DTW 대 DTW 짝짓기 (수정 후 엔진)</h2>
+<div class="note"><b>읽는 법.</b> 반복이 서로 같아서 "처음 두 번이 빠졌다"와 "끝 두 번이 빠졌다"는 자세만으로 구별되지 않는다. 왼쪽 네 지표는 "앞에서부터 순서대로 짝짓고 남는 끝이 누락 · 추가"라는 약속으로 채점하고, 오른쪽 세 지표는 그 약속과 무관하다. DTW 짝짓기 의 낮은 점수는 대부분 다른 자리에 놓았기 때문이지 깨졌기 때문이 아니다.</div>
 <h3>표 1. 종목 × 횟수 × 방법</h3>
 {t1_main()}
-<div class="fig">{fig1}<p>그림 1. 반복 판정 정확도. 횟수가 같으면 두 막대가 {'같고' if same_equal else '거의 같고'}, 다르면 일반 DTW 만 내려간다 (순서 약속 기준).</p></div>
+<div class="fig">{fig1}<p>그림 1. 반복 판정 정확도. 횟수가 같으면 두 막대가 {'같고' if same_equal else '거의 같고'}, 다르면 DTW 짝짓기 만 내려간다 (순서 약속 기준).</p></div>
 <h3>표 2. 넣은 차이를 찾았는가</h3>
 {t1_detect()}
-<div class="fig">{fig2}<p>그림 2. 학생이 7회를 하고 2번째가 얕을 때, 그 반복을 '추가'로 돌린 비율. 일반 DTW 는 가장 안 맞는 반복을 짝 없는 쪽으로 돌리므로 자세 차이를 보고하지 못한다. 차이가 없는 C7 에서도 2번째 반복을 {frac(arb)}쌍에서 '추가'로 골랐다.</p></div>
-<h3>표 3. 통계 (CP-DTW 대 일반 DTW, 같은 쌍끼리 Wilcoxon, 종목 3개에 Holm 보정)</h3>
+<div class="fig">{fig2}<p>그림 2. 학생이 7회를 하고 2번째가 얕을 때, 그 반복을 '추가'로 돌린 비율. DTW 짝짓기 는 가장 안 맞는 반복을 짝 없는 쪽으로 돌리므로 자세 차이를 보고하지 못한다. 차이가 없는 C7 에서도 2번째 반복을 {frac(arb)}쌍에서 '추가'로 골랐다.</p></div>
+<h3>표 3. 통계 (CP-DTW 대 DTW 짝짓기, 같은 쌍끼리 Wilcoxon, 종목 3개에 Holm 보정)</h3>
 <table><tr><th rowspan="2">종목</th><th colspan="3" class="num">반복 판정 정확도, 횟수 다름 (n = {p_rep[0][3]})</th><th colspan="3" class="num">판정 구성 일치율, C7+P (n = {p_ver[0][3]})</th><th colspan="3" class="num">판정 구성 일치율, 나머지 5조건 (n = {p_rest[0][3]})</th></tr>
-<tr>{"<th class='num'>CP-DTW</th><th class='num'>일반 DTW</th><th class='num'>p</th>" * 3}</tr>{stat_rows}</table>
+<tr>{"<th class='num'>CP-DTW</th><th class='num'>DTW 짝짓기</th><th class='num'>p</th>" * 3}</tr>{stat_rows}</table>
 <ul>
   <li>횟수가 같으면 차이가 없다. 횟수가 다르면 순서 약속 기준으로 CP-DTW 가 앞서고, 순서와 무관한 지표는 C7+P 에서만 갈린다.</li>
   <li>느린 반복은 횟수가 달라도 두 방법 모두 찾는다. 빠르기 판정에서는 우위가 없다.</li>
@@ -406,7 +406,7 @@ HTML = f"""<!DOCTYPE html>
 <ul>
   <li><b>실험 1 의 순서 무관 지표 3개</b>는 처음 test 결과를 본 뒤에 추가했다. 사전에 정한 지표가 아니다.</li>
   <li><b>실험 2 의 주동 부위 지목 · 크기 오차 정의</b>는 시드 2개의 시험 실행을 본 뒤 고쳤다. 처음 정의는 좌우 대칭 오류에서 동점이 나왔고, 최댓값과 평균을 비교하고 있었다. 주동 부위 오류도 처음에는 락아웃 자세까지 바꿔서 옆 반복의 정지를 건드렸기에, 내려가면서 커지고 올라오면서 사라지도록 바꿨다.</li>
-  <li><b>일반 DTW 의 허용 오차</b>는 dev 에서 종목별로 고른다 (동점이면 가운데 값). test 결론은 값에 따라 달라지지 않는다:</li>
+  <li><b>DTW 짝짓기 의 허용 오차</b>는 dev 에서 종목별로 고른다 (동점이면 가운데 값). test 결론은 값에 따라 달라지지 않는다:</li>
 </ul>
 {tol_table()}
 <ul>
