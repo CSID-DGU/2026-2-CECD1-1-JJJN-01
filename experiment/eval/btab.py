@@ -172,6 +172,9 @@ def b2_tables(rows):
                 said = (f"자세 다름 {sum(r.get('skip_pose', 0) for r in R) / n:.2f}, "
                         f"빠름 {sum('fast' in (r.get('skip_timing') or '') for r in R) / n:.2f}, "
                         f"누락·추가 {sum(bool(r.get('skip_struct')) for r in R) / n:.2f}")
+            elif not total(R, "xhold_n"):                # shorter than a stop (pause_min_s): a speed matter
+                said = (f"(정지 아님) 느림 {sum('slow' in (r.get('skip_timing') or '') for r in R) / n:.2f}, "
+                        f"판정 없음 {sum(not r.get('skip_timing') and not r.get('skip_struct') for r in R) / n:.2f}")
             else:
                 said = (f"추가 정지 {total(R, 'xhold_extra') / max(total(R, 'xhold_n'), 1):.2f}, "
                         f"느림 {total(R, 'xhold_slow') / max(total(R, 'xhold_n'), 1):.2f}, "
@@ -181,6 +184,70 @@ def b2_tables(rows):
     out.append(("표 B2-2. CP-DTW 가 바꾼 반복(2번째)을 뭐라고 했나, 나머지 반복은 맞았나 (test 20시드)",
                 md(["조건", "종목", "2번째 반복의 판정 (클립 비율)", "나머지 반복 판정 정확도", "나머지의 허위 판정 (개/클립)",
                     "허위 빠르기 (전체)", "허위 자세 (전체)"], body)))
+    return out
+
+
+# ---------------------------------------------------------------- B3
+B3_LEVEL = (("0", "잡음 없음"), ("n05", "독립 0.5 cm"), ("n10", "독립 1.0 cm"), ("lp10", "저역 통과 1.0 cm"))
+B3_KEYS = (("rep_acc", "반복 판정 정확도", 2), ("struct_f1", "구조 F1", 2), ("false_struct", "허위 누락·추가", 2),
+           ("false_timing", "허위 빠르기", 2), ("false_pose", "허위 자세", 2), ("false_per_min", "허위 판정 (개/분)", 2))
+
+
+def level(r):
+    """B3 noise level of a row: the tag after "~" / "+" in its condition name, "0" without noise"""
+    for sep in ("~", "+"):
+        tag = r["cond"].rsplit(sep, 1)[-1] if sep in r["cond"] else None
+        if tag in dict(B3_LEVEL):
+            return tag
+    return "0" if not r.get("noise_cm") else None
+
+
+def base_cond(r):
+    c = r["cond"]
+    for tag, _ in B3_LEVEL[1:]:
+        c = c.replace("~" + tag, "").replace("+" + tag, "")
+    return c
+
+
+def b3_tables(t1, b3a, t2, b3b):
+    """t1 / t2: the noise-free runs of the same engine (track 1 / track 2 without "+n")"""
+    out = []
+    rows, tol = reported(t1 + b3a)
+    for r in rows:
+        r["_lv"] = level(r)
+    body = []
+    for g in ("same", "diff"):
+        for lv, name in B3_LEVEL:
+            for m in LADDER:
+                body.append(["같음" if g == "same" else "다름", name, NAME[m]]
+                            + [f(mean(rows, k, group=g, method=m, _lv=lv), d) for k, _, d in B3_KEYS])
+    out.append(("표 B3-1. 실험 1 의 9조건에 잡음 (3종목, test 20시드 평균). 잡음은 코치 · 학생 모두에",
+                md(["횟수", "잡음", "방법"] + [k[1] for k in B3_KEYS], body)))
+    body = []
+    for e in EX:
+        for lv, name in B3_LEVEL:
+            R = pick(rows, exercise=e, method="M", _lv=lv)
+            body.append([EXL[e], name, f(mean(R, "rep_acc")), f(mean(R, "false_per_min")),
+                         f(mean(R, "n_ckpt_coach"), 1), f(mean(R, "n_ckpt_student"), 1),
+                         f(mean(R, "tau"), 2), f(mean(R, "kappa"), 2)])
+    out.append(("표 B3-2. CP-DTW 종목별: 잡음에 따라 체크포인트 수와 자동 τ 가 어떻게 움직이나",
+                md(["종목", "잡음", "반복 판정 정확도", "허위 판정 (개/분)", "코치 체크포인트", "학생 체크포인트", "τ (°)", "κ"], body)))
+    # track 2: graded errors with noise
+    R2 = [r for r in t2 + b3b if r["split"] == "test" and r["method"] == "M"]
+    for r in R2:
+        r["_lv"] = level(r); r["_base"] = base_cond(r)
+    conds = [c for c in ("V-E0", "V-R90", "V-R80", "V-R70", "V-R60", "V-X10", "V-X20", "V-X30")]
+    body = []
+    for c in conds:
+        cells = []
+        for lv, _ in (("0", ""), ("n10", ""), ("lp10", "")):
+            R = pick(R2, _base=c, _lv=lv)
+            key = "false_pose" if c == "V-E0" else "pose_rep_recall"
+            cells += [f(mean(R, key)), f(mean(R, "false_per_min"))]
+        body.append([c] + cells)
+    out.append(("표 B3-3. 실험 2 (크기 단계)에 잡음 1.0 cm. 앞 칸 자세 검출률 (V-E0 은 허위 자세 개/클립), 뒤 칸 허위 판정 개/분",
+                md(["조건", "잡음 없음: 검출", "잡음 없음: 허위/분", "독립 1.0: 검출", "독립 1.0: 허위/분",
+                    "저역 1.0: 검출", "저역 1.0: 허위/분"], body)))
     return out
 
 
@@ -214,6 +281,10 @@ def main(argv):
             print(f"\n### {title}\n\n{t}")
     elif exp == "B2":
         for title, t in b2_tables(load("B2", "trackb2.jsonl")):
+            print(f"\n### {title}\n\n{t}")
+    elif exp == "B3":
+        t2 = [r for r in load("B3", "track2.jsonl") if not r.get("noise_cm")]
+        for title, t in b3_tables(load("B3", "track1.jsonl"), load("B3", "trackb3a.jsonl"), t2, load("B3", "trackb3b.jsonl")):
             print(f"\n### {title}\n\n{t}")
     elif exp == "fix":                                   # python -m eval.btab fix before.jsonl after.jsonl [split] [cond,..]
         before, after = S.load(RES / argv[1]), S.load(RES / argv[2])
