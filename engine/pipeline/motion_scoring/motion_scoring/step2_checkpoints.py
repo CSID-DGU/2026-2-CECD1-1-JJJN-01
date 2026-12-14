@@ -133,7 +133,9 @@ def turns(X: Clip, cfg: Config, stops, still):
         floor = max(depth, X.v_low)                    # "as slow as this dip": as deep, or still
         pl, pr = _wall(v, i0, -1, floor, left), _wall(v, i1, +1, floor, right)
         peak, high = min(v[pl], v[pr]), max(v[pl], v[pr])
-        if high < X.v_peak or peak < cfg.wall_ratio * X.v_peak or depth > cfg.dip_ratio * peak:
+        # where the body stops (a short stop) a slow, short-range movement on both sides still counts
+        v_peak = cfg.wall_ratio * X.v_peak if stopped and cfg.stop_walls else X.v_peak
+        if high < v_peak or peak < cfg.wall_ratio * v_peak or depth > cfg.dip_ratio * peak:
             continue                                   # no real movement on one side, or not a clear dip
         k = min(m - pl, pr - m)
         d_in, d_out = pose[m] - pose[m - k], pose[m + k] - pose[m]

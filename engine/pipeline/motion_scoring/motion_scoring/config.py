@@ -39,6 +39,9 @@ class Config:
                                      # more slowly than it is raised (a bench press: half the speed), and a
                                      # repetition that does not go all the way down is slower again, so its
                                      # descent peaks right at v_peak and the turn at the bottom was lost with it
+    stop_walls: bool = True          # at a short stop (speed below v_low) the walls need only wall_ratio x as much:
+                                     # a repetition both slow and short (x1.6, 70 %) peaks at 0.40-0.44 on both
+                                     # sides and lost its turn at the bottom (B5)
     dip_ratio: float = 0.7           # the speed dips below dip_ratio x the lower of its two neighbouring peaks
                                      # (real squat turns: 0.15-0.4; a loose bound, the direction decides) ...
     dip_cos: float = -0.3            # ... and the pose goes back where it came from: cos(change before, change

@@ -303,7 +303,7 @@ def b5_tables(rows):
             for e in EX:
                 R = pick(T, cond=c, exercise=e, method=m)
                 hit, n = total(R, "exp_hit"), total(R, "exp_n")
-                cells.append(f"{hit / n:.2f} ({n})" if n else "–")
+                cells.append(f"{hit / n:.2f} ({n:.0f})" if n else "–")
                 cells.append(f(mean(R, "false_timing")))
             body.append([f"× {x}", NAME[m]] + cells)
     out.append(("표 B5-1. 2번째 반복의 빠르기 배율별 검출 곡선 (test 20시드). 칸마다 검출률 (정답 구간 수), 허위 빠르기 개/클립. "
