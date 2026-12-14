@@ -209,6 +209,16 @@ def build_pose(tl, src: Source | None = None):
         p3 = err["size"] * w * depth
         Q = knees_in(sk, Q, L, p3)
 
+    sub = tl.get("subst")
+    if sub:                                            # B4: one repetition is a different movement
+        t = np.arange(N) / tl["fps"]
+        on = (t >= sub["window"][0]) & (t < sub["window"][1])
+        if on.any():
+            Qs, Ls = substitute(src, sub["kind"], depth[on] * a0[on])
+            Q, L = Q.copy(), L.copy()
+            Q[on], L[on] = Qs, Ls
+            Q = continuous(Q)
+
     # foot contact: lowest foot joint back to the source height (scaled with the depth alpha)
     ref = stand_foot[0] + a * (foot - stand_foot[0])
     M = sk.fk(Q, L)
@@ -223,6 +233,78 @@ def build_pose(tl, src: Source | None = None):
                quat=Q[:, src.joint_idx].astype(np.float32),
                err_w=w, depth=depth, p3_deg=p3, src_frame=s, foot_err_cm=float(np.abs(foot_err).max() * 100))
     return out
+
+
+SUBST = {"squat": "goodmorning", "deadlift": "kneesquat", "bench_press": "fly"}
+SUBST_DEG = 70.0          # the substitute's own amplitude at the bottom of the repetition it replaces
+
+
+def _frames(src, q, l):
+    """(G [B,3,3], world head positions [B,3]) of one pose: G[b] = the world rotation of bone b's basis before its
+    own pose rotation, so that turning bone b by angle about the world axis a is Q[b] <- R(G[b]^-1 a, angle) Q[b]"""
+    sk = src.sk
+    M = sk.fk(q, l)[0]
+    inv_rest = np.linalg.inv(sk.rest)
+    Aw = sk.arm_world[:3, :3]
+    G = np.zeros((len(sk.parent), 3, 3))
+    for b in range(len(sk.parent)):
+        p = sk.parent[b]
+        G[b] = Aw @ (sk.rest[b, :3, :3] if p < 0 else M[p, :3, :3] @ inv_rest[p, :3, :3] @ sk.rest[b, :3, :3])
+    return G, sk.heads_world(M[None])[0]
+
+
+def substitute(src, kind, drive):
+    """A different movement that keeps the timing of the repetition it replaces: it starts and ends in the
+    lockout pose and goes as far as `drive` (the source depth of the replaced frames, 0 .. 1) times SUBST_DEG.
+      goodmorning  (squat) legs straight, the body hinges forward at the hips
+      kneesquat    (deadlift) the trunk stays upright, the knees bend: thighs forward, shanks back, feet flat
+      fly          (bench press) straight arms swing out sideways about the body's long axis
+    -> Q [n,B,4], L [n,B,3]"""
+    sk = src.sk
+    q0, l0 = src.sample(np.array([src.first]))[:2]
+    G, H = _frames(src, q0, l0)
+    idx = sk.index
+    lat = H[idx("LeftUpLeg")] - H[idx("RightUpLeg")]; lat /= np.linalg.norm(lat)          # towards the left
+    fwd = src._forward_world(q0, l0)
+    up = H[idx("Neck")] - H[idx("Hips")]; up /= np.linalg.norm(up)                       # the body's long axis
+    ang = np.radians(SUBST_DEG) * np.asarray(drive, float)
+
+    def turn(Q, b, axis, a):
+        loc = np.linalg.inv(G[b]) @ axis               # G carries the armature's scale: keep only the direction
+        return qmul(qaxis(np.broadcast_to(loc / np.linalg.norm(loc), a.shape + (3,)), a), Q[:, b])
+
+    def moves(bones_signs, probe, want):
+        """+1 if turning these bones (each by sign x 10 deg about its axis) moves `probe` along `want`, else -1"""
+        Q = np.repeat(q0, 1, 0).copy()
+        for b, axis, sg in bones_signs:
+            Q[:, b] = turn(Q, b, axis, np.array([sg * np.radians(10.0)]))
+        J = sk.heads_world(sk.fk(Q, l0))[0, idx(probe)]
+        return 1.0 if (J - H[idx(probe)]) @ want > 0 else -1.0
+
+    n = len(ang)
+    Q = np.repeat(q0, n, 0).copy()
+    L = np.repeat(l0, n, 0).copy()
+    if kind == "goodmorning":
+        hips, legs = idx("Hips"), [idx("LeftUpLeg"), idx("RightUpLeg")]
+        sg = moves([(hips, lat, 1.0)] + [(b, lat, -1.0) for b in legs], "Head", fwd)
+        Q[:, hips] = turn(Q, hips, lat, sg * ang)
+        for b in legs:                                  # the legs stay where they were
+            Q[:, b] = turn(Q, b, lat, -sg * ang)
+    elif kind == "kneesquat":
+        for side in ("Left", "Right"):
+            th, sh, ft = idx(side + "UpLeg"), idx(side + "Leg"), idx(side + "Foot")
+            sg = moves([(th, lat, 1.0)], side + "Leg", fwd)
+            Q[:, th] = turn(Q, th, lat, sg * ang)       # knee forward
+            Q[:, sh] = turn(Q, sh, lat, -2 * sg * ang)  # shank leans back as far as the thigh leans forward
+            Q[:, ft] = turn(Q, ft, lat, sg * ang)       # foot flat again
+    elif kind == "fly":
+        for side, out in (("Left", lat), ("Right", -lat)):
+            arm = idx(side + "Arm")
+            sg = moves([(arm, up, 1.0)], side + "Hand", out)
+            Q[:, arm] = turn(Q, arm, up, sg * ang)
+    else:
+        raise ValueError(kind)
+    return continuous(Q), L
 
 
 def knees_in(sk, Q, L, th_deg):

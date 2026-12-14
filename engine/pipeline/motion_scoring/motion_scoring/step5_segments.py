@@ -341,6 +341,16 @@ def _timing(units, res, cfg):
     # only if the coach's slow-down x global tempo is below hold_missing_ratio x the student's pause; otherwise
     # both stop there and the student's stop is timed like any match (ok, or slow = longer). Whether a stop
     # of about pause_min_s counts as a pause in one clip and not in the other is then no longer a verdict.
+    # For the extra hold the coach's slow-down is stretched by the slower of the global tempo and the local one
+    # (the movements just before and after the stop): a repetition done slowly as a whole turns slowly at its
+    # bottom too, and the speed threshold makes that turn a pause sooner than the slow-down alone would.
+    moves = sorted((u["_s"], u["_ts"] / u["_tc"]) for u in units if "_tc" in u and u["_tc"] > 0.15 and "_wc" in u)
+
+    def local(s):
+        before = [r for (a, b), r in moves if b <= s[0]]
+        after = [r for (a, b), r in moves if a >= s[1]]
+        near = before[-1:] + after[:1]
+        return float(np.median(near)) if near else r_global
     for u in units:
         sh = u.get("_short")
         if sh is None or u["structure"] not in ("missing", "extra"):
@@ -357,9 +367,10 @@ def _timing(units, res, cfg):
         else:
             if u["_s"] != sh["s"]:
                 continue                                # merged into a larger extra stretch: leave it
-            rel = ts / (tc * r_global) if tc > 0 else float("inf")
+            r_hold = max(r_global, local(sh["s"])) if cfg.hold_local_tempo else r_global
+            rel = ts / (tc * r_hold) if tc > 0 else float("inf")
             u["hold"] = dict(coach_s=round(tc, 2), student_s=round(ts, 2), ratio=round(min(rel, 99.0), 2))
-            if tc > 0 and tc * r_global >= cfg.hold_missing_ratio * ts:
+            if tc > 0 and tc * r_hold >= cfg.hold_missing_ratio * ts:
                 u.update(structure="match", coach_t=_span(C, *sh["c"]), _c=sh["c"], _tc=tc, _ts=ts)
     lo, hi = cfg.rate_ok
     for u in units:

@@ -27,12 +27,19 @@ SLOW = 1.6         # > the 1.25 rule with margin (11-20: 90 % of slow reps found
 ROM = 0.7          # 70 % of the range of motion
 
 
+# feedback.md B1, the method ladder: every alignment condition also runs these variants of M, and F (the prior-art
+# whole-clip DTW comparing every frame pair) next to D1 / A / O (run.py)
+#   M0  CP-DTW without the position term of the checkpoint pairing (how many visits apart two checkpoints are)
+LADDER = (("M0", {"w_pos": 0.0}, "main"),)
+
+
 def build_conditions():
     out = {}
     for count, cname in ((5, None), (3, "C3"), (7, "C7")):
         for factor, tag in (("none", None), ("speed", "T"), ("pose", "P")):
             name = "+".join(x for x in (cname, tag) if x) or "E0"
-            c = dict(reps=count, count=count, group="same" if count == COACH_REPS else "diff", factor=factor)
+            c = dict(reps=count, count=count, group="same" if count == COACH_REPS else "diff", factor=factor,
+                     ladder=True, variants=LADDER)
             if factor == "speed":
                 c["rep_scale"] = {REP: SLOW}
             if factor == "pose":
@@ -64,15 +71,118 @@ def build_track2():
     return out
 
 
-TRACKS = {1: build_conditions(), 2: build_track2()}
+# ---------------------------------------------------------------- feedback.md B experiments
+# B2: can a single repetition make the alignment pair a descent with an ascent? Repetition REP of five changes:
+#   H30 .. H70  it goes down only to 30 / 50 / 70 % of the depth and comes back up the same way
+#   K15 .. K40  it stops for 0.15 / 0.25 / 0.4 s halfway down (where the depth is 50 %) and goes on down
+#   Z05, Z10    it stops at the bottom for 0.5 / 1.0 s
+HALF_DEPTHS = (0.3, 0.5, 0.7)
+HESITATIONS = (0.15, 0.25, 0.4)
+BOTTOM_HOLDS = (0.5, 1.0)
+
+
+def build_b2():
+    out = {}
+    base = dict(reps=COACH_REPS, count=COACH_REPS, group="same", ladder=True, variants=LADDER, skip_reps=(REP,))
+    for x in HALF_DEPTHS:
+        out[f"H{round(x * 100)}"] = dict(base, factor="partial", size=x, partial=dict(rep=REP, depth=x))
+    for h in HESITATIONS:
+        out[f"K{round(h * 100)}"] = dict(base, factor="hesitate", size=h,
+                                         holds=[dict(rep=REP, phase="D", at="depth:0.5", sec=h)])
+    for h in BOTTOM_HOLDS:
+        out[f"Z{round(h * 10):02d}"] = dict(base, factor="bottom_hold", size=h,
+                                            holds=[dict(rep=REP, phase="B", at=0.5, sec=h)])
+    return out
+
+
+# B3: noise. Track 1's nine conditions with noise (both clips, the ground truth stays clean), and track 2's with
+# the larger noise. iid = independent from frame to frame (as track 2's 0.5 cm), lp = smoothed over time
+NOISE_LEVELS = (("n05", 0.5, "iid"), ("n10", 1.0, "iid"), ("lp10", 1.0, "lp"))
+NOISE_LEVELS_T2 = (("n10", 1.0, "iid"), ("lp10", 1.0, "lp"))
+
+
+def build_b3(track1, track2):
+    a = {f"{name}~{tag}": dict(c, noise_cm=cm, noise_kind=kind)
+         for tag, cm, kind in NOISE_LEVELS for name, c in track1.items()}
+    b = {}
+    for name, c in track2.items():
+        if c["noise_cm"]:
+            continue
+        for tag, cm, kind in NOISE_LEVELS_T2:
+            b[f"{name}+{tag}"] = dict(c, noise_cm=cm, noise_kind=kind)
+    return a, b
+
+
+# B4: verdict kinds not tried yet. SUB: repetition REP is a different movement (gen.build.SUBST: squat -> good
+# morning, deadlift -> knee-dominant squat, bench press -> fly). HC05 / HC10: the coach stops at the bottom of its
+# repetition REP for 0.5 / 1.0 s, the student does not (a missing hold). The student-only stop is B2's Z05 / Z10,
+# the fast repetition B5's F06
+def build_b4():
+    base = dict(reps=COACH_REPS, count=COACH_REPS, group="same", ladder=True, variants=LADDER)
+    out = {"SUB": dict(base, factor="subst", size=None, subst=dict(rep=REP))}
+    for h in BOTTOM_HOLDS:
+        out[f"HC{round(h * 10):02d}"] = dict(base, factor="coach_hold", size=h,
+                                             coach=dict(holds=[dict(rep=REP, phase="B", at=0.5, sec=h)]))
+    return out
+
+
+# B5: sizes and places. Repetition REP slower (x1.2 / 1.4 / 2.0; track 1 has 1.6) or faster (x0.8 / 0.6); the
+# whole student 1.3 x slower (G13: no repetition is slow against the student's own tempo); REP both slow (x1.6) and
+# short-range (70 %) (TP); the short-range repetition first or last (P1, P5)
+SPEEDS = (1.2, 1.4, 2.0, 0.8, 0.6)
+
+
+def build_b5():
+    base = dict(reps=COACH_REPS, count=COACH_REPS, group="same", ladder=True, variants=LADDER)
+    out = {}
+    for x in SPEEDS:
+        out[f"{'T' if x > 1 else 'F'}{round(x * 10):02d}"] = dict(base, factor="speed", size=x, rep_scale={REP: x})
+    out["G13"] = dict(base, factor="tempo", size=1.3, tempo=1.3)
+    out["TP"] = dict(base, factor="speed+pose", size=None, rep_scale={REP: SLOW},
+                     error=dict(type="P2", size=ROM, scope=f"rep{REP}"))
+    for r in (1, COACH_REPS):
+        out[f"P{r}"] = dict(base, factor="pose", size=r, error=dict(type="P2", size=ROM, scope=f"rep{r}"))
+    return out
+
+
+# B7: the November numbers of the result report again, with today's engine. Track 2's sixteen conditions plus
+# knee-in (squat, 5-20 deg), trunk lean 45 deg (squat, deadlift) and arms raised forward (squat, 20 / 40 deg: not a
+# main bone of the squat), each scored by M and by two ablations of it:
+#   Mtau  tau, kappa fixed (Config defaults 4.05 deg, 5.8) instead of estimated from the coach
+#   Mw1   every bone weighs 1 (no main bones)
+ABLATIONS = (("Mtau", {"auto_tau": False}, "main"), ("Mw1", {}, "ones"))
+KNEE_STEPS = (5, 10, 15, 20)
+ARM_STEPS = (20, 40)
+
+
+def build_b7(track2):
+    out = {f"B7:{n}": dict(c, variants=ABLATIONS) for n, c in track2.items()}
+    base = dict(reps=COACH_REPS, count=COACH_REPS, group="same", noise_cm=0.0, variants=ABLATIONS)
+    reps = ",".join(map(str, ERR_REPS))
+    for d in KNEE_STEPS:
+        out[f"B7:V-K{d}"] = dict(base, factor="knee", size=d, exercises=("squat",),
+                                 error=dict(type="P3", size=d, scope="move" + reps))
+    out["B7:V-X45"] = dict(base, factor="main", size=45, exercises=("squat", "deadlift"),
+                           error=dict(type="X", size=45, scope="move" + reps))
+    for d in ARM_STEPS:
+        out[f"B7:V-A{d}"] = dict(base, factor="arm", size=d, exercises=("squat",),
+                                 error=dict(type="P5", size=d, scope="move" + reps))
+    return out
+
+
+_T1, _T2 = build_conditions(), build_track2()
+_B3A, _B3B = build_b3(_T1, _T2)
+TRACKS = {1: _T1, 2: _T2, "b2": build_b2(), "b3a": _B3A, "b3b": _B3B, "b4": build_b4(), "b5": build_b5(),
+          "b7": build_b7(_T2)}
 CONDITIONS = {name: dict(c, track=t) for t, cs in TRACKS.items() for name, c in cs.items()}
 
 
 def student_spec(cond, k, exercise):
     c = CONDITIONS[cond]
     spec = {"role": "student", "seed": STUDENT_SEED + k, "exercise": exercise, "reps": c["reps"]}
-    if "rep_scale" in c:
-        spec["rep_scale"] = c["rep_scale"]
+    for key in ("rep_scale", "holds", "partial", "tempo", "subst"):
+        if key in c:
+            spec[key] = c[key]
     if "error" in c:
         e = dict(c["error"])
         if e["type"] == "X":
@@ -81,5 +191,7 @@ def student_spec(cond, k, exercise):
     return spec
 
 
-def coach_spec(k, exercise):
-    return {"role": "coach", "seed": COACH_SEED + k, "exercise": exercise, "reps": COACH_REPS}
+def coach_spec(k, exercise, cond=None):
+    spec = {"role": "coach", "seed": COACH_SEED + k, "exercise": exercise, "reps": COACH_REPS}
+    spec.update((CONDITIONS[cond].get("coach") or {}) if cond else {})      # B4: a coach that pauses at the bottom
+    return spec

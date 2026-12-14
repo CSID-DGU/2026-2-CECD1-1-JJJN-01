@@ -90,4 +90,7 @@ class Config:
     dwell_tol_s: float = 0.15        # timing differences smaller than this (s) are not judged
     hold_missing_ratio: float = 0.5  # coach pause where the student only slows down briefly: missing only if
                                      # student slow-down < this x (coach pause x global tempo); else a (short) hold
+    hold_local_tempo: bool = True    # a student-only stop: stretch the coach's slow-down by the slower of the global
+                                     # and the local tempo (the movements beside it), so that the bottom of a
+                                     # repetition done slowly as a whole is not an extra stop (False: global only)
     low_conf: float = 0.30           # frames below this mean joint confidence are interpolated

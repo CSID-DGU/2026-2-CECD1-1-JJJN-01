@@ -22,6 +22,7 @@ from motion_scoring.pipeline import Result, estimate_tau
 from motion_scoring.step1_preprocess import Clip
 from motion_scoring.step2_checkpoints import detect_events
 from motion_scoring.step4_frame_align import DROPS, drop_dtw, frame_cost
+from motion_scoring.step5_segments import _partners, build_units
 
 TOLS = (0.1, 0.2, 0.3, 0.5, 0.8)      # D1 / A pairing tolerance grid (s)
 
@@ -91,8 +92,8 @@ def pair_through_path(eC, eS, path, tol_f):
 class PathMethod:
     """D1 (drops=False) / A (drops=True): one DTW over the whole clip; units for any pairing tolerance."""
 
-    def __init__(self, coach, student, drops, exercise):
-        cfg, weights = service(exercise)
+    def __init__(self, coach, student, drops, exercise, over=None, weights="main"):
+        cfg, weights = service(exercise, over, weights)
         C, S, cfg, tau_from = prepare(coach, student, cfg, weights)
         tau, kappa = cfg.tau_deg, cfg.kappa
         cost, d = frame_cost(C, S, cfg, tau)
@@ -139,3 +140,25 @@ def oracle(res, phi, phi_inv):
     r.debug["path"] = oracle_path(phi, phi_inv, len(res.C), len(res.S))
     return r
 
+
+def judged_pairs(res):
+    """(coach frames, student frames) of the pairs a method compares to judge the pose: the engine compares
+    each coach frame of a match unit with the student frame at the same point of the unit (step5_segments
+    ._partners); F compares the path pairs themselves (its debug carries them)."""
+    if "pairs" in res.debug:
+        i, j, _ = res.debug["pairs"]()
+        return i, j
+    units, _ = build_units(res, res.cfg, private=True)
+    aligned = {}
+    for k, i, j in res.debug["path"]:
+        if k not in DROPS:
+            aligned.setdefault(i, j)
+    I, J = [], []
+    for u in units:
+        if u["structure"] != "match" or u.get("_c") is None or u.get("_s") is None:
+            continue
+        i, j = _partners(res, u, aligned)
+        I.append(np.asarray(i, int)); J.append(np.asarray(j, int))
+    if not I:
+        return np.zeros(0, int), np.zeros(0, int)
+    return np.concatenate(I), np.concatenate(J)

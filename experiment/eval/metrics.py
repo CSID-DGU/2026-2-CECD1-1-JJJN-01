@@ -11,6 +11,7 @@ import numpy as np
 FPS = 30.0
 MIN_COACH_S = 0.15
 MIN_LABEL_FRAC, MIN_LABEL_S = 0.20, 0.10
+SLOW, FAST = 1.25, 0.8                # gen.gt: the rate rule of the ground truth
 DROPS = ("drop_c", "drop_s")
 
 
@@ -77,7 +78,7 @@ def count_only(gt, n_student_pred, n_coach_pred):
             "pred_missing": pm, "pred_extra": pe}
 
 
-def evaluate(gt, ga, units, g_hat, path, main=None):
+def evaluate(gt, ga, units, g_hat, path, main=None, judged=None):
     phi, phase_c_rep, phase_c_code = ga["phi"], ga["phase_c_rep"], ga["phase_c_code"]
     phase_s_rep = ga["phase_s_rep"]
     n_s, n_c = len(phi), len(phase_c_rep)
@@ -122,6 +123,9 @@ def evaluate(gt, ga, units, g_hat, path, main=None):
         whole.append(reps.most_common(1)[0][1] / int((phase_s_rep == r["rep"]).sum()))
     out["whole_rep"] = float(np.mean(whole)) if whole else np.nan
 
+    # ---- which phases the method pairs (feedback.md B2): descent with ascent, one repetition over several
+    out.update(phase_shape(ga, path, units, psi, judged, gt))
+
     # ---- tempo
     g_gt = gt["tempo"]["global_tempo_gt"]
     out.update(g=g_hat, g_gt=g_gt, tempo_err_pct=abs(math.log(g_hat / g_gt)) * 100 if g_hat and g_hat > 0 else np.nan)
@@ -142,7 +146,8 @@ def evaluate(gt, ga, units, g_hat, path, main=None):
 
     # ---- false labels: anything the GT does not expect
     gt_miss = [u["coach_s"] for u in gt["units"] if u["label"] == "missing"] + sp["rows"]["hold_coach_t"]
-    gt_extra = [u["student_s"] for u in gt["units"] if u["label"] == "extra"]
+    gt_extra = [u["student_s"] for u in gt["units"] if u["label"] == "extra"] + sp["rows"]["hold_student_t"]
+    gt_sub = [(r["t0_s"], r["t1_s"]) for r in gt["student_reps"] if r["rep"] in (gt.get("subst_reps") or ())]
     fs = 0
     for u in units:
         s = u["structure"]
@@ -150,7 +155,7 @@ def evaluate(gt, ga, units, g_hat, path, main=None):
             fs += 1
         elif s == "extra" and not any(overlap(u["student_t"], x) > 0 for x in gt_extra):
             fs += 1
-        elif s == "substitution":
+        elif s == "substitution" and not any(overlap(u["student_t"], x) > 0 for x in gt_sub):
             fs += 1
     exp_spans = sp["rows"]["expected_spans"]
     ft = sum(1 for u in units if u.get("timing") and u["timing"].get("label")
@@ -159,6 +164,98 @@ def evaluate(gt, ga, units, g_hat, path, main=None):
     minutes = n_s / FPS / 60
     out.update(false_struct=fs, false_timing=ft, false_pose=fp, false_per_min=(fs + ft + fp) / minutes,
                false_struct_per_min=fs / minutes)
+    skip = [(r["t0_s"], r["t1_s"]) for r in gt["student_reps"] if r["rep"] in (gt.get("skip_reps") or ())]
+    if skip:                                           # the same outside the repetitions whose verdict is not scored
+        away = lambda u: u.get("student_t") and not any(u["student_t"][0] <= x[1] and u["student_t"][1] >= x[0]
+                                                        for x in skip)     # a point (missing) counts as inside
+        out["false_other"] = (
+            sum(1 for u in units if away(u) and (
+                (u["structure"] == "missing" and not any(overlap(u["coach_t"], x) > 0 for x in gt_miss)) or
+                (u["structure"] == "extra" and not any(overlap(u["student_t"], x) > 0 for x in gt_extra)) or
+                u["structure"] == "substitution"))
+            + sum(1 for u in units if away(u) and u.get("timing") and u["timing"].get("label")
+                  and covered(u["student_t"], exp_spans.get(u["timing"]["label"], [])) < 0.5)
+            + sum(1 for u in units if away(u) and u.get("pose") and (pose is None or u.get("_pose_gt") == "negative")))
+        x = skip[0]                                    # what the unscored repetition was called (B2, B5)
+        on = [u for u in units if u.get("student_t") and u["student_t"][0] <= x[1] and u["student_t"][1] >= x[0]
+              and overlap(u["student_t"], x) >= min(MIN_LABEL_S, 0.5 * (u["student_t"][1] - u["student_t"][0]))]
+        out["skip_pose"] = float(any(u.get("pose") for u in on))
+        out["skip_timing"] = ",".join(sorted({u["timing"]["label"] for u in on if u.get("timing") and u["timing"].get("label")}))
+        out["skip_struct"] = ",".join(sorted({u["structure"] for u in on if u["structure"] != "match"}))
+    return out
+
+
+MOVING = (1, 2, 3)          # D, B, U
+MID = (0.1, 0.9)            # "mid-movement": progress through D / U inside this (not at the turns, where the body
+                            # stops and the poses before and after the turn are the same)
+
+
+def _inversion(sc, cc, sp, cp):
+    """(opposite pairs, moving pairs): pairs whose two frames are both mid-descent or mid-ascent (D / U with
+    progress inside MID), and of them those that pair a descent frame with an ascent frame."""
+    sc, cc, sp, cp = map(np.asarray, (sc, cc, sp, cp))
+    mid = lambda code, prog: np.isin(code, (1, 3)) & (prog >= MID[0]) & (prog <= MID[1])
+    mv = mid(sc, sp) & mid(cc, cp)
+    opp = mv & (sc != cc)
+    return int(opp.sum()), int(mv.sum())
+
+
+def phase_shape(ga, path, units, psi, judged, gt, split_share=0.8):
+    """feedback.md B2. Phase codes of both clips come from the generator (D 1, B 2, U 3), so these do not use
+    the "which repetition" convention.
+      inv_path    of the path's frame pairs whose two frames are both mid-movement (MID of a descent or an
+                  ascent), the share that pairs a descent frame with an ascent frame (either way round)
+      inv_match   the same over the path pairs inside a unit judged a match (coach frame in its coach span and
+                  student frame in its student span)
+      inv_judged  the same over the pairs the method actually compares to judge the pose (judged)
+      rep_split   of the student repetitions that are not extra, the share whose moving frames are spread over
+                  coach repetitions along the path: less than split_share of them go to a single coach repetition
+      rep_split_judged  the same over the pairs the method compares (judged)
+    n_* are the pair counts (to pool over clips)."""
+    sc_all, cc_all = np.asarray(ga["phase_s_code"]), np.asarray(ga["phase_c_code"])
+    sp_all, cp_all = np.asarray(ga["phase_s_prog"], float), np.asarray(ga["phase_c_prog"], float)
+    n_c = len(cc_all)
+    pi = np.array([i for k, i, j in path if k not in DROPS], int)
+    pj = np.array([j for k, i, j in path if k not in DROPS], int)
+    out = {}
+    o, n = _inversion(sc_all[pj], cc_all[pi], sp_all[pj], cp_all[pi]) if len(pi) else (0, 0)
+    out.update(inv_path=o / n if n else np.nan, n_inv_path=n, o_inv_path=o)
+    spans = [(u["coach_t"], u["student_t"]) for u in units
+             if u["structure"] == "match" and u.get("student_t") and u.get("coach_t")]
+    inside = np.zeros(len(pj), bool)
+    for (c0, c1), (s0, s1) in spans:
+        h = 0.5 / FPS                                   # unit times are rounded to 1 ms: half a frame of slack
+        inside |= (pi / FPS >= c0 - h) & (pi / FPS <= c1 + h) & (pj / FPS >= s0 - h) & (pj / FPS <= s1 + h)
+    o, n = (_inversion(sc_all[pj[inside]], cc_all[pi[inside]], sp_all[pj[inside]], cp_all[pi[inside]])
+            if inside.any() else (0, 0))
+    out.update(inv_match=o / n if n else np.nan, n_inv_match=n, o_inv_match=o)
+    if judged is not None and len(judged[0]):
+        ji, jj = np.clip(judged[0], 0, n_c - 1), np.clip(judged[1], 0, len(sc_all) - 1)
+        o, n = _inversion(sc_all[jj], cc_all[ji], sp_all[jj], cp_all[ji])
+    else:
+        o, n = 0, 0
+    out.update(inv_judged=o / n if n else np.nan, n_inv_judged=n, o_inv_judged=o)
+    srep, crep = np.asarray(ga["phase_s_rep"]), np.asarray(ga["phase_c_rep"])
+    cidx = lambda x: np.clip(np.rint(x).astype(int), 0, n_c - 1)
+    split = []
+    for r in gt["student_reps"]:
+        if r["partner"] == "extra":
+            continue
+        m = (srep == r["rep"]) & np.isin(sc_all, MOVING) & ~np.isnan(psi)
+        if not m.any():
+            continue
+        share = Counter(crep[cidx(psi[m])].tolist()).most_common(1)[0][1] / int(m.sum())
+        split.append(share < split_share)
+    out["rep_split"] = float(np.mean(split)) if split else np.nan
+    split = []
+    if judged is not None and len(judged[0]):
+        for r in gt["student_reps"]:
+            if r["partner"] == "extra":
+                continue
+            m = (srep[jj] == r["rep"]) & np.isin(sc_all[jj], MOVING)
+            if m.any():
+                split.append(Counter(crep[ji[m]].tolist()).most_common(1)[0][1] / int(m.sum()) < split_share)
+    out["rep_split_judged"] = float(np.mean(split)) if split else np.nan
     return out
 
 
@@ -166,14 +263,31 @@ def speed_metrics(gt, units, psi, n_s):
     rep_s = {r["rep"]: r for r in gt["student_reps"]}
     rep_c = {r["rep"]: r for r in gt["coach_reps"]}
     exp = {(u["student_rep"], u["phase"]): u for u in gt["expected"].get("units", [])}
-    rows, hold = [], []
+    rows, hold, xhold = [], [], []
+    # a speed label is not false where the phase it covers is slower (faster) than the student's tempo by more
+    # than the rate rule, even if by less than MIN_DT seconds (the bottom turn of a slowed repetition): the
+    # ground truth does not require it there, and does not forbid it either
+    allowed = {"slow": [], "fast": []}
     for x in gt["tempo"]["phases"]:
-        if x["phase"] == "B" and x["coach_s"] < MIN_COACH_S:     # the squat's turn at the bottom: too short to time
-            continue                                             # (a deadlift rests on the floor for 0.3 s: timed)
+        ps = rep_s[x["student_rep"]]["phases"][x["phase"]]
+        if x["r"] > SLOW or x["r"] < FAST:
+            allowed["slow" if x["r"] > SLOW else "fast"].append([ps["t0_s"], ps["t1_s"]])
+    for x in gt["tempo"]["phases"]:
+        e = exp.get((x["student_rep"], x["phase"]))
+        held = e is not None and e["rule"] in ("extra_hold", "short_hold")
+        if x["phase"] == "B" and x["coach_s"] < MIN_COACH_S and not held:   # the squat's turn at the bottom: too
+            continue                                             # short to time (a deadlift rests on the floor 0.3 s)
         ps = rep_s[x["student_rep"]]["phases"][x["phase"]]
         pc = rep_c[x["coach_rep"]]["phases"][x["phase"]]
         st, ct = [ps["t0_s"], ps["t1_s"]], [pc["t0_s"], pc["t1_s"]]
-        e = exp.get((x["student_rep"], x["phase"]))
+        if e and e["rule"] == "extra_hold":                      # B2 / B4: the student stops, the coach does not
+            hs = tuple(e["hold_s"])
+            need = 0.5 * (hs[1] - hs[0])
+            ext = sum(overlap(u["student_t"], hs) for u in units if u["structure"] == "extra" and u["student_t"])
+            slw = sum(overlap(u["student_t"], hs) for u in units if u["structure"] == "match" and u["student_t"]
+                      and (u.get("timing") or {}).get("label") == "slow")
+            xhold.append({"student_t": list(hs), "pred": "extra" if ext >= need else "slow" if slw >= need else "none"})
+            continue
         if e and e["rule"] == "short_hold":
             hit = any(u["structure"] == "missing" and u["coach_t"] and overlap(u["coach_t"], ct) > 0 for u in units)
             h = next((u.get("hold") for u in units if u.get("hold") and u["coach_t"] and overlap(u["coach_t"], ct) > 0), None)
@@ -208,10 +322,14 @@ def speed_metrics(gt, units, psi, n_s):
         "hold_hit": sum(r["pred"] == r["gt"] for r in hold), "hold_n": len(hold),
         "hold_ratio_pred": float(np.mean([r["ratio"] for r in hold if r["ratio"] is not None]))
         if any(r["ratio"] is not None for r in hold) else np.nan,
+        "xhold_extra": sum(r["pred"] == "extra" for r in xhold), "xhold_slow": sum(r["pred"] == "slow" for r in xhold),
+        "xhold_n": len(xhold),
         "rep3_slow": float(np.mean([r["pred"] == "slow" for r in rep3])) if rep3 else np.nan,
         "rep3_fast": float(np.mean([r["pred"] == "fast" for r in rep3])) if rep3 else np.nan,
         "rows": {"phase_rows": rows, "hold_coach_t": [r["coach_t"] for r in hold if r["gt"] == "missing"],
-                 "expected_spans": {lab: [r["student_t"] for r in rows if r["gt"] == lab] for lab in ("slow", "fast")}},
+                 "hold_student_t": [r["student_t"] for r in xhold],
+                 "expected_spans": {lab: [r["student_t"] for r in rows if r["gt"] == lab] + allowed[lab]
+                                    for lab in ("slow", "fast")}},
     }
 
 
@@ -228,25 +346,51 @@ def rep_verdicts(gt, units, crow, srow, phase_rows):
     subs = [u["student_t"] for u in units if u["structure"] == "substitution" and u["student_t"]]
     flagged = [u["student_t"] for u in units if u.get("pose") and u["structure"] == "match" and u["student_t"]]
     windows = [tuple(w) for e in gt.get("errors") or [] for w in e["windows"]]
+    sub_reps = set(gt.get("subst_reps") or ())
     ok_s = ok_struct = 0
+    ok_reps = set()
     for (g, p), r in zip(srow, gt["student_reps"]):
         span = (r["t0_s"], r["t1_s"])
         if covered(span, subs) >= 0.5:
             p = "substitution"
+        if r["rep"] in sub_reps:
+            g = "substitution"
+        if g == "substitution" and g == p:             # a different movement: nothing else to judge
+            ok_struct += 1; ok_s += 1; ok_reps.add(r["rep"])
+            continue
         if g != p:
             continue
         ok_struct += 1
         if g == "extra":
             ok_s += 1
+            ok_reps.add(r["rep"])
             continue
         rows = [x for x in phase_rows if x["rep"] == r["rep"]]
         speed_ok = {x["gt"] for x in rows} - {"normal"} == {x["pred"] for x in rows} - {"normal"}
         pose_gt = covered(span, windows) >= 0.5
         pose_pred = sum(overlap(span, f) for f in flagged) >= MIN_LABEL_S
         ok_s += speed_ok and pose_gt == pose_pred
+        if speed_ok and pose_gt == pose_pred:
+            ok_reps.add(r["rep"])
     ok_c = sum(g == p for g, p in crow)
     n = len(srow) + len(crow)
-    return {"rep_acc": (ok_s + ok_c) / n, "rep_struct_acc": (ok_struct + ok_c) / n}
+    out = {"rep_acc": (ok_s + ok_c) / n, "rep_struct_acc": (ok_struct + ok_c) / n}
+    skip = set(gt.get("skip_reps") or ())
+    if skip:                                           # the same without the repetitions that carry the change
+        partners = {r["partner"] for r in gt["student_reps"] if r["rep"] in skip}
+        ok_o = n_o = 0
+        for (g, p), r in zip(srow, gt["student_reps"]):
+            if r["rep"] in skip:
+                continue
+            n_o += 1
+            ok_o += r["rep"] in ok_reps
+        for (g, p), r in zip(crow, gt["coach_reps"]):
+            if r["rep"] in partners:
+                continue
+            n_o += 1
+            ok_o += g == p
+        out["rep_acc_other"] = ok_o / n_o if n_o else np.nan
+    return out
 
 
 def pose_reps(gt, units):
@@ -306,14 +450,25 @@ def verdict_counts(gt, units, crow, srow):
         n["pose"] += sum(overlap(span, f) for f in flagged) >= MIN_LABEL_S
     n["missing"] = sum(p == "missing" for _, p in crow)
     exp = gt["expected"]
-    want = Counter(missing=exp["n_missing"], extra=exp["n_extra"],
+    want = Counter(missing=exp["n_missing"], extra=exp["n_extra"], substitution=len(gt.get("subst_reps") or ()),
                    slow=len({u["student_rep"] for u in exp["units"] if u["expected"] == "slow"}),
                    fast=len({u["student_rep"] for u in exp["units"] if u["expected"] == "fast"}),
                    pose=sum(r["partner"] != "extra" and covered((r["t0_s"], r["t1_s"]), windows) >= 0.5
                             for r in gt["student_reps"]))
     keys = ("missing", "extra", "substitution", "slow", "fast", "pose")
-    return {"verdict_ok": float(all(n[k] == want[k] for k in keys)), "diff_rep_extra": diff_rep_extra,
-            **{f"n_{k}": int(n[k]) for k in keys}}
+    out = {"verdict_ok": float(all(n[k] == want[k] for k in keys)), "diff_rep_extra": diff_rep_extra,
+           **{f"n_{k}": int(n[k]) for k in keys}}
+    if gt.get("subst_reps"):                           # B4: what the substituted repetition was called
+        r = next(x for x in gt["student_reps"] if x["rep"] == gt["subst_reps"][0])
+        span = (r["t0_s"], r["t1_s"])
+        extra = [u["student_t"] for u in units if u["structure"] == "extra" and u["student_t"]]
+        miss_near = any(u["structure"] == "missing" and u.get("student_t") and span[0] - 0.05 <= u["student_t"][0] <= span[1] + 0.05
+                        for u in units)
+        out["sub_called"] = ("substitution" if covered(span, subs) >= 0.5 else
+                             "extra" if covered(span, extra) >= 0.5 else
+                             "pose" if sum(overlap(span, f) for f in flagged) >= MIN_LABEL_S else "none")
+        out["sub_missing_too"] = float(miss_near)
+    return out
 
 
 def longest_run_coach_s(frames, phi):

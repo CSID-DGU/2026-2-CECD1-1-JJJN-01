@@ -34,7 +34,8 @@ from gen.build import build_pose                                          # noqa
 from gen.gt import make_gt                                                # noqa: E402
 from gen.skeleton import JOINTS                                           # noqa: E402
 from methods import cpdtw                                                 # noqa: E402
-from methods.variants import TOLS, PathMethod, oracle                     # noqa: E402
+from methods.fullframe import FullFrame                                   # noqa: E402
+from methods.variants import TOLS, PathMethod, judged_pairs, oracle       # noqa: E402
 
 DATA = HERE / "data"
 FPS = TL.FPS
@@ -48,21 +49,33 @@ def _save(path, **arrays):
     os.replace(tmp, path)
 
 
-def noisy(joints_cm, sigma_cm, *seed):
-    """independent Gaussian noise (cm) on every joint coordinate of every frame; the ground truth stays clean."""
+LP_SIGMA_S = 0.05      # "lp" noise: Gaussian smoothing over time, sigma 0.05 s (about 0.12 s wide at half height)
+
+
+def noisy(joints_cm, sigma_cm, *seed, kind="iid"):
+    """Gaussian noise (cm) on every joint coordinate; the ground truth stays clean.
+      iid  independent from frame to frame
+      lp   the same white noise smoothed over time (LP_SIGMA_S), rescaled to sigma_cm: an error that drifts
+           over a few frames, as a pose estimator's does, and that the engine's own smoothing does not remove"""
     if not sigma_cm:
         return joints_cm
-    return joints_cm + np.random.default_rng(list(seed)).normal(0.0, sigma_cm, joints_cm.shape)
+    e = np.random.default_rng(list(seed)).normal(0.0, 1.0, joints_cm.shape)
+    if kind == "lp":
+        from scipy.ndimage import gaussian_filter1d
+        e = gaussian_filter1d(e, LP_SIGMA_S * FPS, axis=0, mode="reflect")
+        e = e / e.std()
+    return joints_cm + sigma_cm * e
 
 
 @lru_cache(maxsize=8)
-def coach(exercise, k, noise_cm=0.0):
-    tl = TL.build(coach_spec(k, exercise), "coach")
+def coach(exercise, k, noise_cm=0.0, kind="iid", cond=None):
+    """cond: only for a condition that changes the coach (CONDITIONS[cond]["coach"]); None = the usual coach"""
+    tl = TL.build(coach_spec(k, exercise, cond), "coach")
     pose = build_pose(tl)
     if SAVE:
         _save(DATA / "coach" / exercise / f"k{k:02d}.npz", joints_cm=pose["joints_cm"], quat=pose["quat"],
               joint_names=np.array(JOINTS), fps=FPS, timeline=json.dumps(tl, default=float))
-    return tl, pose, cpdtw.to_track(noisy(pose["joints_cm"], noise_cm, COACH_SEED + k, 1), JOINTS, FPS)
+    return tl, pose, cpdtw.to_track(noisy(pose["joints_cm"], noise_cm, COACH_SEED + k, 1, kind=kind), JOINTS, FPS)
 
 
 def json_units(units):
@@ -76,36 +89,43 @@ def one(task):
     try:
         c = CONDITIONS[cond]
         t0 = time.time()
-        noise = c.get("noise_cm", 0.0)
-        ctl, cpose, ct = coach(exercise, k, noise)
+        noise, kind = c.get("noise_cm", 0.0), c.get("noise_kind", "iid")
+        ctl, cpose, ct = coach(exercise, k, noise, kind, cond if c.get("coach") else None)
         stl = TL.build(student_spec(cond, k, exercise), cond)
         spose = build_pose(stl)
         gt, ga = make_gt(stl, ctl, spose, JOINTS)
+        gt["skip_reps"] = list(c.get("skip_reps", ()))     # student reps whose verdict is not scored (rep_acc_other)
         if SAVE:
             _save(DATA / "samples" / exercise / cond / f"k{k:02d}.npz", joints_cm=spose["joints_cm"], quat=spose["quat"],
                   joint_names=np.array(JOINTS), fps=FPS, gt=json.dumps(gt, default=float),
                   **{f"gt_{n}": v for n, v in ga.items()},
                   **({"joints_clean_cm": spose["joints_clean_cm"]} if "joints_clean_cm" in spose else {}))
-        st = cpdtw.to_track(noisy(spose["joints_cm"], noise, STUDENT_SEED + k, 2), JOINTS, FPS)
+        st = cpdtw.to_track(noisy(spose["joints_cm"], noise, STUDENT_SEED + k, 2, kind=kind), JOINTS, FPS)
         base = dict(exercise=exercise, cond=cond, k=k, split="dev" if k in DEV else "test", track=c["track"],
-                    group=c["group"], factor=c["factor"], count=c["count"], size=c.get("size"), noise_cm=noise)
+                    group=c["group"], factor=c["factor"], count=c["count"], size=c.get("size"), noise_cm=noise,
+                    noise_kind=kind if noise else None)
         rows = []
 
         def add(method, res, **extra):
             units, g = res.units()
-            m = evaluate(gt, ga, json_units(units), g, res.debug["path"], main=profile(exercise)["main"])
+            m = evaluate(gt, ga, json_units(units), g, res.debug["path"], main=profile(exercise)["main"],
+                         judged=judged_pairs(res))
             m.update(tau=res.params["tau_deg"], kappa=res.params["kappa"], mirrored=bool(res.mirrored),
                      n_ckpt_coach=len(res.events["coach"]), n_ckpt_student=len(res.events["student"]))
             rows.append({**base, "method": method, **m, **extra})
 
         rM = cpdtw.run(ct, st, exercise)
         add("M", rM)
-        if c["track"] == 1:
+        for name, over, weights in c.get("variants", ()):     # M with one setting changed (B1 M0, B7 ablations)
+            add(name, cpdtw.run(ct, st, exercise, over, weights))
+        if c.get("ladder", c["track"] == 1):
             add("O", oracle(rM, ga["phi"], ga["phi_inv"]))
             for name, drops in (("D1", False), ("A", True)):
                 pm = PathMethod(ct, st, drops, exercise)
                 for tol in TOLS:
                     add(name, pm.result(tol), tol=tol)
+                if not drops:
+                    add("F", FullFrame(ct, st, exercise, plain=pm).result())
         for r in rows:
             r["sec"] = round(time.time() - t0, 2)
         return rows
@@ -120,14 +140,16 @@ def main():
     ap.add_argument("--seeds", type=int, default=N_SEEDS)
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
     ap.add_argument("--save-samples", action="store_true")
-    ap.add_argument("--track", type=int, default=1, choices=sorted(TRACKS))
+    ap.add_argument("--track", default="1", choices=[str(t) for t in TRACKS])
     ap.add_argument("--tag", default="before", help="results/<tag>/track<N>.jsonl (before / after the engine changes)")
     ap.add_argument("--out", default=None)
     opt = ap.parse_args()
+    opt.track = int(opt.track) if opt.track.isdigit() else opt.track
     opt.out = opt.out or str(HERE / "results" / opt.tag / f"track{opt.track}.jsonl")
     conds = opt.cond or list(TRACKS[opt.track])
     # longest first (the 7-rep clips) -> better load balance
-    tasks = [(e, c, k, opt.save_samples) for k in range(opt.seeds) for e in (opt.exercise or NAMES) for c in conds]
+    tasks = [(e, c, k, opt.save_samples) for k in range(opt.seeds) for e in (opt.exercise or NAMES) for c in conds
+             if e in CONDITIONS[c].get("exercises", NAMES)]
     tasks.sort(key=lambda t: -TL.build(student_spec(t[1], t[2], t[0]), t[1])["n_frames"])
     out = Path(opt.out); out.parent.mkdir(parents=True, exist_ok=True)
     t0, n_err = time.time(), 0

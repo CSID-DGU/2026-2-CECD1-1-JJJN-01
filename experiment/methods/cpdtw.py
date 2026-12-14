@@ -37,10 +37,17 @@ SMPL_FROM_REMY = {
 }
 
 
-def service(exercise):
-    """(Config, bone weights) of the service for this exercise."""
-    cfg = replace(Config(), auto_tau=True, **json.loads(os.environ.get("EXP_CFG", "{}")))   # EXP_CFG: dev sweeps only
-    return cfg, main_weights(profile(exercise)["main"], cfg)
+def service(exercise, over=None, weights="main"):
+    """(Config, bone weights) of the service for this exercise.
+    over     Config fields to change (a method variant, e.g. w_pos=0); EXP_CFG (dev sweeps) applies on top
+    weights  "main" = the service's main-bone weights, "ones" = every bone 1 (no main bones)"""
+    kw = dict(auto_tau=True)
+    kw.update(over or {})
+    kw.update(json.loads(os.environ.get("EXP_CFG", "{}")))
+    kw = {k: tuple(v) if isinstance(v, list) else v for k, v in kw.items()}    # JSON lists -> Config tuples
+    cfg = replace(Config(), **kw)
+    w = main_weights(profile(exercise)["main"], cfg) if weights == "main" else None
+    return cfg, w
 
 
 def to_track(joints_cm, joint_names, fps):
@@ -52,7 +59,7 @@ def to_track(joints_cm, joint_names, fps):
     return track_from_joints(J, t, up="y", joint_names=list(SMPL_FROM_REMY))
 
 
-def run(coach, student, exercise):
-    """coach / student: motion_scoring Tracks -> Result (CP-DTW, service setting)."""
-    cfg, w = service(exercise)
+def run(coach, student, exercise, over=None, weights="main"):
+    """coach / student: motion_scoring Tracks -> Result (CP-DTW, service setting, or a variant of it)."""
+    cfg, w = service(exercise, over, weights)
     return score(coach, student, cfg, bone_weights=w, try_mirror=True)

@@ -125,15 +125,37 @@ def tempo(stu, coach, s2c):
     return {"global_tempo_gt": round(g, 4), "phases": rows}
 
 
+def holds(tl):
+    """{(rep, phase): (t0, t1)} of the stops a timeline puts inside a phase (timeline spec "holds")"""
+    out = {}
+    for sg in tl["segments"]:
+        if sg.get("hold"):
+            at, h = sg["hold"]
+            t0 = sg["t0"] + at * (sg["t1"] - sg["t0"] - h)
+            out[(sg["rep"], sg["phase"])] = (round(t0, 4), round(t0 + h, 4))
+    return out
+
+
 def expected_units(stu, coach, tp):
+    """The verdicts the ground truth expects beyond "the same": slow / fast phases, and holds.
+      short_hold  the coach stops (between repetitions, or a hold of the coach timeline) and the student does
+                  not: missing if the student's time there / (coach's x global tempo) < HOLD_MISSING_RATIO
+      extra_hold  the student stops (a hold of at least PAUSE_MIN_S in its timeline) where the coach does not:
+                  expected "extra" (the engine may instead time it as a match, slow: scored separately)"""
     g = tp["global_tempo_gt"]
+    hs, hc = holds(stu), holds(coach)
     out = []
     for x in tp["phases"]:
         u = {k: x[k] for k in ("student_rep", "coach_rep", "phase", "student_s", "coach_s", "r")}
         between = x["phase"] == "S" and x["student_rep"] < len(stu["reps"])
-        if between and x["coach_s"] >= PAUSE_MIN_S and x["student_s"] < PAUSE_MIN_S:
+        key_s, key_c = (x["student_rep"], x["phase"]), (x["coach_rep"], x["phase"])
+        coach_hold = key_c in hc and key_s not in hs
+        student_hold = key_s in hs and key_c not in hc and hs[key_s][1] - hs[key_s][0] >= PAUSE_MIN_S
+        if (between and x["coach_s"] >= PAUSE_MIN_S and x["student_s"] < PAUSE_MIN_S) or coach_hold:
             ratio = x["student_s"] / (x["coach_s"] * g)
             u.update(rule="short_hold", hold_ratio=round(ratio, 3), expected="missing" if ratio < HOLD_MISSING_RATIO else "match")
+        elif student_hold:
+            u.update(rule="extra_hold", expected="extra", hold_s=list(hs[key_s]))
         else:
             u.update(rule="speed", expected=x["label"])
         if u["expected"] not in ("normal", "match"):
@@ -175,6 +197,9 @@ def make_gt(stu, coach, pose, joint_names):
     phi, s_rep, s_code, s_prog = corr(stu, coach, s2c)
     phi_inv, c_rep, c_code, c_prog = corr(coach, stu, c2s)
     tp = tempo(stu, coach, s2c)
+    if stu.get("subst"):                       # a different movement has no speed of its own to judge
+        sub = stu["subst"]["rep"]
+        tp["phases"] = [x for x in tp["phases"] if x["student_rep"] != sub]
     gt = {
         "scenario": stu["name"],
         "expected": {"n_missing": sum(v is None for v in c2s.values()), "n_extra": sum(v is None for v in s2c.values()),
@@ -184,9 +209,11 @@ def make_gt(stu, coach, pose, joint_names):
         "student_reps": rep_table(stu, s2c, "extra"),
         "coach_reps": rep_table(coach, c2s, "missing"),
         "tempo": tp, "errors": [],
+        # B4: the repetition that is a different movement (timeline spec "subst"): expected "substitution"
+        "subst_reps": [stu["subst"]["rep"]] if stu.get("subst") else [],
     }
     arrays = dict(phi=phi, phi_inv=phi_inv, phase_s_rep=s_rep, phase_s_code=s_code, phase_s_prog=s_prog,
-                  phase_c_rep=c_rep, phase_c_code=c_code)
+                  phase_c_rep=c_rep, phase_c_code=c_code, phase_c_prog=c_prog)
     if stu.get("error"):
         err, summary, delta, size_eff, bones = error_gt(stu, pose, joint_names)
         gt["errors"] = [err]; gt["delta_gt_summary"] = summary

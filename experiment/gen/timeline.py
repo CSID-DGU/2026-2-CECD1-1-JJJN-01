@@ -14,6 +14,12 @@ A spec is a dict:
   tagged     True -> arm tag TAG_DEG[coach rep] added to every rep (extra reps: TAG_EXTRA)
   seed, tempo, motion_scale, rep_scale {rep: x}, stand_between_s, error {type, size, scope}
   exercise   "squat" (default) | "deadlift" | "bench_press"
+  holds      [{rep, phase, at, sec}]: the body stops for sec seconds at progress `at` of that phase of that rep
+             (a hesitation in the descent, a pause at the bottom). The phase lasts sec longer. at = "depth:x":
+             where the source depth reaches x (descent only)
+  partial    {rep, depth}: that rep goes down only until the source depth reaches `depth` (0 lockout .. 1 bottom)
+             and comes back up along the same path (the descent played backwards, at the ascent's pace); no
+             bottom turn (B lasts PARTIAL_B_S at the turning pose), and it stands still at the lockout after
 """
 import math
 import random
@@ -31,6 +37,7 @@ ERROR_RAMP_S = 0.2
 BOTTOM_HALF_S = 0.3                     # scope "bottom": every rep's bottom +- 0.3 s
 TAG_DEG = {1: -30.0, 2: -15.0, 3: 0.0, 4: 15.0, 5: 30.0}   # tagged: coach rep k -> arm offset (15 deg apart)
 TAG_EXTRA = (45.0, -45.0)               # tagged extra reps (no coach rep has these)
+PARTIAL_B_S = 2 / 30                    # a partial rep's "bottom": two frames at the turning pose
 
 ERROR_TYPES = {
     "P1": {"name": "상체 숙임", "unit": "deg", "edit": "Spine, Spine1, Spine2 each flexed size/3 about the body left-right axis"},
@@ -81,6 +88,11 @@ def build(spec, name=""):
                 tag = TAG_DEG[partners[r - 1]]
         rep = {"rep": r, "t0": t, "alpha": alpha, "arm_deg": arm_deg + tag, "arm_var_deg": arm_deg, "tag_deg": tag,
                "phase_mult": mult, "scenario_scale": {}, "phases": {}}
+        part = spec.get("partial") if (spec.get("partial") or {}).get("rep") == r else None
+        if part:
+            d0, d1 = SRC_PHASES["D"]
+            sx = depth_frame(exercise, part["depth"])
+            frac = (sx - d0) / (d1 - d0)
         for p in PHASES:
             base = base_duration(p, exercise)
             if p == "S" and stand_between is not None and r < n_reps:
@@ -88,8 +100,20 @@ def build(spec, name=""):
             scale = tempo * (1.0 if p == "S" else motion * rep_scale.get(r, 1.0))
             dur = base * mult[p] * scale
             s0, s1 = SRC_PHASES[p]
-            segs.append({"kind": "phase", "rep": r, "phase": p, "t0": t, "t1": t + dur,
-                         "s0": s0, "s1": s1, "alpha": alpha, "arm_deg": arm_deg + tag})
+            if part:                                    # down to sx, back up the same way, then stand still
+                s0, s1, dur = {"D": (d0, sx, dur * frac), "B": (sx, sx, PARTIAL_B_S),
+                               "U": (sx, d0, dur * frac), "S": (d0, d0, dur)}[p]
+            hold = [h for h in spec.get("holds", ()) if h["rep"] == r and h["phase"] == p]
+            seg = {"kind": "phase", "rep": r, "phase": p, "t0": t, "t1": t + dur,
+                   "s0": s0, "s1": s1, "alpha": alpha, "arm_deg": arm_deg + tag}
+            if hold:
+                at = hold[0]["at"]
+                if isinstance(at, str) and at.startswith("depth:"):     # where the source depth reaches it
+                    at = (depth_frame(exercise, float(at[6:])) - s0) / (s1 - s0)
+                seg["hold"] = (float(at), float(hold[0]["sec"]))
+                dur += hold[0]["sec"]
+                seg["t1"] = t + dur
+            segs.append(seg)
             rep["phases"][p] = [t, t + dur]
             rep["scenario_scale"][p] = round(scale * base / base_duration(p, exercise), 6)
             t += dur
@@ -117,10 +141,39 @@ def build(spec, name=""):
         else:
             raise ValueError(scope)
         err = {**e, **ERROR_TYPES[e["type"]], "scope": scope, "windows": windows, "ramp_s": ERROR_RAMP_S, "ramps": ramps}
+    if spec.get("subst"):                              # B4: repetition `rep` is a different movement (gen.build.SUBST)
+        from .build import SUBST
+        r = reps[spec["subst"]["rep"] - 1]
+        spec = dict(spec, subst=dict(spec["subst"], kind=SUBST[exercise], window=(r["t0"], r["t1"])))
     return {"name": name, **spec, "exercise": exercise, "src_first": SRC_FIRST, "src_last": SRC_LAST,
             "phases_first": SRC_PHASES["D"][0], "motion_end": SRC_PHASES["U"][1],
             "partners": partners, "error": err, "variation": VARIATION_LEVEL, "fps": FPS,
             "duration_s": t_end, "n_frames": n_frames, "segments": segs, "reps": reps}
+
+
+def depth_frame(exercise, depth):
+    """the first source frame of the descent where the source depth (0 lockout .. 1 bottom) reaches depth"""
+    import numpy as np
+    from .build import source
+    d0, d1 = profile(exercise)["phases"]["D"]
+    s = np.arange(d0, d1 + 1e-9, 0.25)
+    dep = source(exercise).sample(s)[3]
+    return float(s[int(np.argmax(dep >= depth))]) if (dep >= depth).any() else float(d1)
+
+
+def held(sg, p):
+    """progress through the source frames of a segment with a hold: time progress p -> source progress"""
+    at, h = sg["hold"]
+    T = sg["t1"] - sg["t0"]
+    M = T - h
+    tm = p * T
+    if M <= 0:
+        return at
+    if tm < at * M:
+        return tm / M
+    if tm < at * M + h:
+        return at
+    return (tm - h) / M
 
 
 def locate(tl, t):
@@ -152,7 +205,8 @@ def error_weight(tl, t):
 
 def frame_state(tl, j):
     sg, p = locate(tl, j / tl["fps"])
-    s = sg["s0"] + p * (sg["s1"] - sg["s0"])
+    q = held(sg, p) if sg.get("hold") else p
+    s = sg["s0"] + q * (sg["s1"] - sg["s0"])
     first, end = tl["phases_first"], tl["motion_end"]      # arm variation: 0 at the lockout, largest mid-rep
     w = math.sin(math.pi * (s - first) / (end - first)) ** 2 if first <= s <= end else 0.0
     if sg["kind"] == "rest":
