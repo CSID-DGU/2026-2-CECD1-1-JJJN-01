@@ -145,6 +145,28 @@ def noise_speed(t, raw, smooth, w, cfg: Config):
     return float(np.degrees(np.sqrt((per_bone * w).sum() / w.sum())))
 
 
+def still_speed(t, b, speed, w, cfg: Config):
+    """Speed (deg/s) seen where the body is still: windows of still_window_s whose pose stays within
+    still_spread_deg of the window's mean pose (weighted mean angle over bones, every frame) -> the lower
+    quartile of their median speeds; 0 if there are none. The white-noise model (noise_speed) misses most of
+    a slow, correlated jitter, which then keeps a resting body above v_low: no rest, no pause, every stop a
+    turn (B3, noise smoothed over 0.05 s: 30-40 % of it explained)."""
+    n = len(t)
+    k = max(3, int(round(cfg.still_window_s / float(np.median(np.diff(t))))))
+    if n < k:
+        return 0.0
+    win = np.lib.stride_tricks.sliding_window_view(b, k, axis=0)        # [n-k+1, K, 3, k]
+    mean = _unit(win.mean(-1))                                          # [n-k+1, K, 3]
+    cos = np.clip((win * mean[..., None]).sum(2), -1.0, 1.0)            # [n-k+1, K, k]
+    ang = np.degrees(np.arccos(cos))
+    spread = ((ang * w[None, :, None]).sum(1) / w.sum()).max(-1)         # [n-k+1]
+    ok = spread < cfg.still_spread_deg
+    if not ok.any():
+        return 0.0
+    med = np.median(np.lib.stride_tricks.sliding_window_view(speed, k), axis=-1)[ok]
+    return float(np.percentile(med, 25))
+
+
 class Clip:
     """Preprocessed motion. Attributes are per frame unless noted.
     noise_floor: set the speed levels as if the noise speed (deg/s) were at least this. score() passes the
@@ -177,6 +199,8 @@ class Clip:
         # measurement noise and motion add in quadrature: remove the noise part, so that "still" means the
         # same thing for a clean and a jittery skeleton
         self.noise = noise_speed(self.t, raw, b, self.w, cfg) if cfg.noise_gain > 0 else 0.0
+        if cfg.noise_gain > 0 and cfg.still_noise:
+            self.noise = max(self.noise, still_speed(self.t, _unit(b), self.speed, self.w, cfg))
         moving = np.sqrt(np.clip(self.speed ** 2 - self.noise ** 2, 0.0, None))
         # tempo-invariant normalisation by a near-peak speed (p97 is insensitive to how long the clip stands still)
         self.vref = float(np.percentile(moving, cfg.v_ref_pct))
@@ -195,7 +219,13 @@ class Clip:
         flat = (db * np.sqrt(self.w)[None, :, None]).reshape(len(self.t), -1)
         self.dir = _unit(flat)
         self.dt = np.r_[np.diff(self.t)[0], np.diff(self.t)]
-        step = np.degrees(np.linalg.norm(np.diff(self.b, axis=0).reshape(len(self.t) - 1, -1), axis=1))
+        d = np.diff(self.b, axis=0)
+        if cfg.arc_weighted:
+            # weighted like the speed: the light bones (hands, feet) are the shortest and the noisiest, and
+            # unweighted they decide where 10 / 90 % of a movement lies (B3: timing and same-progress pairs)
+            step = np.degrees(np.sqrt((np.linalg.norm(d, axis=2) ** 2 * self.w).sum(1) / wsum))
+        else:
+            step = np.degrees(np.linalg.norm(d.reshape(len(self.t) - 1, -1), axis=1))
         # remove the jitter floor (high percentile of the per-frame step while nearly still), so that still
         # periods and small / slow movements are not stretched by accumulated noise
         still = (self.v[1:] < self.v_low) & (self.v[:-1] < self.v_low)

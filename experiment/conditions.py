@@ -113,13 +113,16 @@ def build_b3(track1, track2):
     return a, b
 
 
-# B4: verdict kinds not tried yet. SUB: repetition REP is a different movement (gen.build.SUBST: squat -> good
+# B4: verdict kinds not tried yet. SUB40 / SUB70: repetition REP is a different movement, 40 / 70 deg at its bottom (gen.build.SUBST: squat -> good
 # morning, deadlift -> knee-dominant squat, bench press -> fly). HC05 / HC10: the coach stops at the bottom of its
 # repetition REP for 0.5 / 1.0 s, the student does not (a missing hold). The student-only stop is B2's Z05 / Z10,
 # the fast repetition B5's F06
+SUBST_STEPS = (40, 70)     # the substitute's amplitude (deg) at the bottom
+
+
 def build_b4():
     base = dict(reps=COACH_REPS, count=COACH_REPS, group="same", ladder=True, variants=LADDER)
-    out = {"SUB": dict(base, factor="subst", size=None, subst=dict(rep=REP))}
+    out = {f"SUB{d}": dict(base, factor="subst", size=d, subst=dict(rep=REP, deg=d)) for d in SUBST_STEPS}
     for h in BOTTOM_HOLDS:
         out[f"HC{round(h * 10):02d}"] = dict(base, factor="coach_hold", size=h,
                                              coach=dict(holds=[dict(rep=REP, phase="B", at=0.5, sec=h)]))
@@ -129,7 +132,7 @@ def build_b4():
 # B5: sizes and places. Repetition REP slower (x1.2 / 1.4 / 2.0; track 1 has 1.6) or faster (x0.8 / 0.6); the
 # whole student 1.3 x slower (G13: no repetition is slow against the student's own tempo); REP both slow (x1.6) and
 # short-range (70 %) (TP); the short-range repetition first or last (P1, P5)
-SPEEDS = (1.2, 1.4, 2.0, 0.8, 0.6)
+SPEEDS = (1.2, 1.4, 1.6, 2.0, 0.8, 0.6)   # 1.6 = track 1 "T", again here so the curve is one run
 
 
 def build_b5():
@@ -147,7 +150,8 @@ def build_b5():
 
 # B7: the November numbers of the result report again, with today's engine. Track 2's sixteen conditions plus
 # knee-in (squat, 5-20 deg), trunk lean 45 deg (squat, deadlift) and arms raised forward (squat, 20 / 40 deg: not a
-# main bone of the squat), each scored by M and by two ablations of it:
+# main bone of the squat: November's "arm raise", not to be flagged), each scored by M, by two ablations of it and by
+# F (frame-wide DTW: B1 found it flags nothing in the same-count clips; here, does it still find small errors):
 #   Mtau  tau, kappa fixed (Config defaults 4.05 deg, 5.8) instead of estimated from the coach
 #   Mw1   every bone weighs 1 (no main bones)
 ABLATIONS = (("Mtau", {"auto_tau": False}, "main"), ("Mw1", {}, "ones"))
@@ -156,8 +160,8 @@ ARM_STEPS = (20, 40)
 
 
 def build_b7(track2):
-    out = {f"B7:{n}": dict(c, variants=ABLATIONS) for n, c in track2.items()}
-    base = dict(reps=COACH_REPS, count=COACH_REPS, group="same", noise_cm=0.0, variants=ABLATIONS)
+    out = {f"B7:{n}": dict(c, variants=ABLATIONS, with_f=True) for n, c in track2.items()}
+    base = dict(reps=COACH_REPS, count=COACH_REPS, group="same", noise_cm=0.0, variants=ABLATIONS, with_f=True)
     reps = ",".join(map(str, ERR_REPS))
     for d in KNEE_STEPS:
         out[f"B7:V-K{d}"] = dict(base, factor="knee", size=d, exercises=("squat",),
@@ -166,7 +170,7 @@ def build_b7(track2):
                            error=dict(type="X", size=45, scope="move" + reps))
     for d in ARM_STEPS:
         out[f"B7:V-A{d}"] = dict(base, factor="arm", size=d, exercises=("squat",),
-                                 error=dict(type="P5", size=d, scope="move" + reps))
+                                 error=dict(type="A", size=d, scope="move" + reps))
     return out
 
 
@@ -175,6 +179,11 @@ _B3A, _B3B = build_b3(_T1, _T2)
 TRACKS = {1: _T1, 2: _T2, "b2": build_b2(), "b3a": _B3A, "b3b": _B3B, "b4": build_b4(), "b5": build_b5(),
           "b7": build_b7(_T2)}
 CONDITIONS = {name: dict(c, track=t) for t, cs in TRACKS.items() for name, c in cs.items()}
+# B6: the thresholds +-30 %, on the dev seeds of every condition with a verdict to get right (no noise), CP-DTW only
+# (run.py --only-m). The rows keep the track of their condition.
+B6_TRACKS = (1, "b2", "b4", "b5")
+B6 = [n for t in B6_TRACKS for n in TRACKS[t]] + [n for n, c in TRACKS[2].items() if not c["noise_cm"]]
+TRACKS["b6"] = {n: CONDITIONS[n] for n in B6}
 
 
 def student_spec(cond, k, exercise):

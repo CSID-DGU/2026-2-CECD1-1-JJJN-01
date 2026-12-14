@@ -83,7 +83,7 @@ def json_units(units):
 
 
 def one(task):
-    exercise, cond, k, save = task
+    exercise, cond, k, save, only_m = task
     global SAVE
     SAVE = save
     try:
@@ -116,9 +116,9 @@ def one(task):
 
         rM = cpdtw.run(ct, st, exercise)
         add("M", rM)
-        for name, over, weights in c.get("variants", ()):     # M with one setting changed (B1 M0, B7 ablations)
+        for name, over, weights in () if only_m else c.get("variants", ()):   # M with one setting changed (B1 M0, B7)
             add(name, cpdtw.run(ct, st, exercise, over, weights))
-        if c.get("ladder", c["track"] == 1):
+        if c.get("ladder", c["track"] == 1) and not only_m:
             add("O", oracle(rM, ga["phi"], ga["phi_inv"]))
             for name, drops in (("D1", False), ("A", True)):
                 pm = PathMethod(ct, st, drops, exercise)
@@ -126,6 +126,8 @@ def one(task):
                     add(name, pm.result(tol), tol=tol)
                 if not drops:
                     add("F", FullFrame(ct, st, exercise, plain=pm).result())
+        elif c.get("with_f") and not only_m:                  # B7: the frame-wide DTW alone, next to M
+            add("F", FullFrame(ct, st, exercise, plain=PathMethod(ct, st, False, exercise)).result())
         for r in rows:
             r["sec"] = round(time.time() - t0, 2)
         return rows
@@ -143,12 +145,13 @@ def main():
     ap.add_argument("--track", default="1", choices=[str(t) for t in TRACKS])
     ap.add_argument("--tag", default="before", help="results/<tag>/track<N>.jsonl (before / after the engine changes)")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--only-m", action="store_true", help="CP-DTW only: no variants, no other methods (B6)")
     opt = ap.parse_args()
     opt.track = int(opt.track) if opt.track.isdigit() else opt.track
     opt.out = opt.out or str(HERE / "results" / opt.tag / f"track{opt.track}.jsonl")
     conds = opt.cond or list(TRACKS[opt.track])
     # longest first (the 7-rep clips) -> better load balance
-    tasks = [(e, c, k, opt.save_samples) for k in range(opt.seeds) for e in (opt.exercise or NAMES) for c in conds
+    tasks = [(e, c, k, opt.save_samples, opt.only_m) for k in range(opt.seeds) for e in (opt.exercise or NAMES) for c in conds
              if e in CONDITIONS[c].get("exercises", NAMES)]
     tasks.sort(key=lambda t: -TL.build(student_spec(t[1], t[2], t[0]), t[1])["n_frames"])
     out = Path(opt.out); out.parent.mkdir(parents=True, exist_ok=True)

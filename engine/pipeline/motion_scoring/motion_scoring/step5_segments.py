@@ -385,6 +385,8 @@ def _timing(units, res, cfg):
     # a few units do not define a tempo (the median of two or three ratios is one of the units itself,
     # and the others would carry the labels): their durations are then compared with the coach's as they are
     r_global = float(np.median(ratios)) if len(ratios) >= cfg.tempo_min_units else 1.0
+    if not r_global > 0:                               # the student side of most units has no length (no tempo)
+        r_global = 1.0
     # short holds: a coach pause the student does only briefly is judged by the duration ratio
     #   student slow-down / (coach pause x global tempo), not present / absent at pause_min_s:
     #   >= hold_missing_ratio -> a held pause (timed below like any match: ok, or fast = shorter);

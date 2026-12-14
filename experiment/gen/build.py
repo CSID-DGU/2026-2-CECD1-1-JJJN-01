@@ -196,6 +196,9 @@ def build_pose(tl, src: Source | None = None):
         if with_err and et == "P5":
             for b in src.arm_bones:
                 Q[:, b] = qmul(Q[:, b], qaxis(src.axis[b], src.p5_sign[b] * np.radians(err["size"] * w)))
+        if with_err and et == "A":                     # B7: both upper arms raised forward by size deg
+            for b, ax in arms_forward(src).items():
+                Q[:, b] = qmul(qaxis(np.broadcast_to(ax, (N, 3)), np.radians(err["size"] * w)), Q[:, b])
         return continuous(Q), L
 
     out = {}
@@ -214,7 +217,7 @@ def build_pose(tl, src: Source | None = None):
         t = np.arange(N) / tl["fps"]
         on = (t >= sub["window"][0]) & (t < sub["window"][1])
         if on.any():
-            Qs, Ls = substitute(src, sub["kind"], depth[on] * a0[on])
+            Qs, Ls = substitute(src, sub["kind"], depth[on] * a0[on], sub.get("deg", SUBST_DEG))
             Q, L = Q.copy(), L.copy()
             Q[on], L[on] = Qs, Ls
             Q = continuous(Q)
@@ -253,9 +256,34 @@ def _frames(src, q, l):
     return G, sk.heads_world(M[None])[0]
 
 
-def substitute(src, kind, drive):
+@lru_cache(maxsize=4)
+def _arms_forward(exercise):
+    src = source(exercise)
+    sk = src.sk
+    q0, l0 = src.sample(np.array([src.first]))[:2]
+    G, H = _frames(src, q0, l0)
+    lat = H[sk.index("LeftUpLeg")] - H[sk.index("RightUpLeg")]; lat /= np.linalg.norm(lat)
+    fwd = src._forward_world(q0, l0)
+    out = {}
+    for side in ("Left", "Right"):
+        b, hand = sk.index(side + "Arm"), sk.index(side + "Hand")
+        ax = np.linalg.inv(G[b]) @ lat; ax /= np.linalg.norm(ax)
+        Q = q0.copy()
+        Q[:, b] = qmul(qaxis(ax[None], np.radians([10.0])), Q[:, b])
+        moved = sk.heads_world(sk.fk(Q, l0))[0, hand] - H[hand]
+        out[b] = ax if moved @ fwd > 0 else -ax
+    return out
+
+
+def arms_forward(src):
+    """{upper arm bone: axis in its pre-rotation frame} turning it about the body's left-right axis so that the
+    hand goes forward (shoulder flexion), found at the lockout pose; it then moves with the trunk"""
+    return _arms_forward(next(e for e in ("squat", "deadlift", "bench_press") if source(e) is src))
+
+
+def substitute(src, kind, drive, deg=SUBST_DEG):
     """A different movement that keeps the timing of the repetition it replaces: it starts and ends in the
-    lockout pose and goes as far as `drive` (the source depth of the replaced frames, 0 .. 1) times SUBST_DEG.
+    lockout pose and goes as far as `drive` (the source depth of the replaced frames, 0 .. 1) times deg.
       goodmorning  (squat) legs straight, the body hinges forward at the hips
       kneesquat    (deadlift) the trunk stays upright, the knees bend: thighs forward, shanks back, feet flat
       fly          (bench press) straight arms swing out sideways about the body's long axis
@@ -267,7 +295,7 @@ def substitute(src, kind, drive):
     lat = H[idx("LeftUpLeg")] - H[idx("RightUpLeg")]; lat /= np.linalg.norm(lat)          # towards the left
     fwd = src._forward_world(q0, l0)
     up = H[idx("Neck")] - H[idx("Hips")]; up /= np.linalg.norm(up)                       # the body's long axis
-    ang = np.radians(SUBST_DEG) * np.asarray(drive, float)
+    ang = np.radians(deg) * np.asarray(drive, float)
 
     def turn(Q, b, axis, a):
         loc = np.linalg.inv(G[b]) @ axis               # G carries the armature's scale: keep only the direction

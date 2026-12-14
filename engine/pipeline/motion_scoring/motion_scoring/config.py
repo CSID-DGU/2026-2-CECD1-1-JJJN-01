@@ -13,10 +13,15 @@ class Config:
     # --- speed. v = speed / reference speed, where the speed has the measurement noise removed:
     #     noise makes a motionless body look as if it moved (estimated from the smoothing residual)
     v_ref_pct: float = 97.0          # reference speed = this percentile of the speed (a near-peak speed)
+    still_noise: bool = True         # the noise speed is also measured where the body is still (B3: slow,
+                                     # correlated jitter is mostly missed by the white-noise model)
+    still_window_s: float = 0.5      # ... in windows this long
+    still_spread_deg: float = 5.0    # ... whose pose stays within this of the window's mean pose
     noise_gain: float = 1.0          # v_low is never below noise_gain x the noise speed (v_exit, v_peak follow
                                      # in proportion); both clips of a comparison use the higher of their two
                                      # levels. 0 = ignore the noise
     arc_floor_pct: float = 95.0      # jitter floor = this percentile of the per-frame step while still
+    arc_weighted: bool = True        # pose-path length weighted by the bone weights, like the speed (B3)
 
     # --- checkpoints: stillness (low-speed runs with hysteresis)
     v_low: float = 0.15              # enter low-speed state (still)

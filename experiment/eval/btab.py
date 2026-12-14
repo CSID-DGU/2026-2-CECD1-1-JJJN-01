@@ -251,6 +251,212 @@ def b3_tables(t1, b3a, t2, b3b):
     return out
 
 
+# ---------------------------------------------------------------- B4
+def b4_tables(rows):
+    T, tol = reported(rows)
+    out = []
+    body = []
+    for c in ("SUB40", "SUB70"):
+        for e in EX:
+            for m in LADDER:
+                R = pick(T, cond=c, exercise=e, method=m)
+                if not R:
+                    continue
+                n = len(R)
+                said = {k: sum(r.get("sub_called") == k for r in R) / n for k in ("substitution", "pose", "extra", "none")}
+                body.append([c[3:] + "°", EXL[e], NAME[m]] + [f(said[k]) for k in ("substitution", "pose", "extra", "none")]
+                            + [f(mean(R, "rep_acc")), f(mean(R, "false_struct")), f(mean(R, "false_timing")),
+                               f(mean(R, "false_pose"))])
+    out.append(("표 B4-1. 2번째 반복을 다른 동작으로 바꿨을 때 그 반복을 뭐라고 했나 (클립 비율, test 20시드). "
+                "스쿼트 → 굿모닝, 데드리프트 → 무릎 위주 앉기, 벤치프레스 → 플라이",
+                md(["바꾼 크기", "종목", "방법", "대체", "자세 다름", "추가", "판정 없음", "반복 판정 정확도",
+                    "허위 누락·추가", "허위 빠르기", "허위 자세"], body)))
+    body = []
+    for c in ("HC05", "HC10"):
+        for e in EX:
+            for m in LADDER:
+                R = pick(T, cond=c, exercise=e, method=m)
+                if not R:
+                    continue
+                body.append([c[2] + "." + c[3] + " s", EXL[e], NAME[m],
+                             f"{total(R, 'hold_hit')} / {total(R, 'hold_n')}", f(mean(R, "rep_acc")),
+                             f(mean(R, "false_struct")), f(mean(R, "false_timing")), f(mean(R, "false_pose"))])
+    out.append(("표 B4-2. 코치만 2번째 반복의 최저점에서 멈췄을 때 (정지 누락). 검출 = 그 정지를 누락으로 낸 클립",
+                md(["코치 정지", "종목", "방법", "정지 누락 검출", "반복 판정 정확도", "허위 누락·추가", "허위 빠르기",
+                    "허위 자세"], body)))
+    return out
+
+
+# ---------------------------------------------------------------- B5
+B5_SPEED = (("F06", 0.6), ("F08", 0.8), ("T12", 1.2), ("T14", 1.4), ("T16", 1.6), ("T20", 2.0))
+
+
+def b5_tables(rows):
+    T, tol = reported(rows)
+    out = []
+    body = []
+    for c, x in B5_SPEED:
+        for m in ("F", "D1", "M"):
+            cells = []
+            for e in EX:
+                R = pick(T, cond=c, exercise=e, method=m)
+                hit, n = total(R, "exp_hit"), total(R, "exp_n")
+                cells.append(f"{hit / n:.2f} ({n})" if n else "–")
+                cells.append(f(mean(R, "false_timing")))
+            body.append([f"× {x}", NAME[m]] + cells)
+    out.append(("표 B5-1. 2번째 반복의 빠르기 배율별 검출 곡선 (test 20시드). 칸마다 검출률 (정답 구간 수), 허위 빠르기 개/클립. "
+                "정답 기준은 비율 1.25 / 0.8 밖이고 시간 차 0.15 s 이상인 구간",
+                md(["배율", "방법"] + [x for e in EX for x in (EXL[e] + " 검출", EXL[e] + " 허위")], body)))
+    body = []
+    for e in EX:
+        for m in ("F", "D1", "M"):
+            R = pick(T, cond="G13", exercise=e, method=m)
+            body.append([EXL[e], NAME[m], f(mean(R, "g_gt")), f(mean(R, "g")), f(mean(R, "tempo_err_pct"), 1),
+                         f(mean(R, "false_timing")), f(mean(R, "rep_acc"))])
+    out.append(("표 B5-2. 학생 전체가 1.3배 느릴 때 (G13): 전체 템포를 맞게 잡고 아무 반복도 느리다고 하지 않나",
+                md(["종목", "방법", "정답 템포", "추정 템포", "구간 시간 비 오차 (%)", "허위 빠르기", "반복 판정 정확도"], body)))
+    body = []
+    for c, name in (("TP", "느림 1.6 + 얕음 70% (2번째)"), ("P1", "얕음 70% (1번째)"), ("P5", "얕음 70% (5번째)")):
+        for e in EX:
+            for m in ("F", "D1", "M"):
+                R = pick(T, cond=c, exercise=e, method=m)
+                hit, n = total(R, "exp_hit"), total(R, "exp_n")
+                body.append([name, EXL[e], NAME[m], f(mean(R, "pose_rep_recall")), f"{hit / n:.2f}" if n else "–",
+                             f(mean(R, "rep_acc")), f(mean(R, "false_timing")), f(mean(R, "false_pose")),
+                             f(mean(R, "false_struct"))])
+    out.append(("표 B5-3. 겹침과 위치: 자세 검출률, 빠르기 검출률, 반복 판정 정확도, 허위 판정 (개/클립)",
+                md(["조건", "종목", "방법", "자세 검출", "빠르기 검출", "반복 판정 정확도", "허위 빠르기", "허위 자세",
+                    "허위 누락·추가"], body)))
+    return out
+
+
+# ---------------------------------------------------------------- B6
+B6_SET = (("v_peak", "동작으로 인정하는 속도 v_peak", 0.5), ("wall_ratio", "느린 쪽 동작의 인정 비율 wall_ratio", 0.6),
+          ("v_low", "정지로 보는 속도 v_low", 0.15), ("pause_min_s", "정지로 보는 최소 길이 pause_min_s (s)", 0.35),
+          ("rate_ok", "느림 · 빠름 비율 rate_ok", (0.8, 1.25)), ("dwell_tol_s", "판정하지 않는 길이 차이 dwell_tol_s (s)", 0.15))
+VERDICT = ("n_missing", "n_extra", "n_substitution", "n_slow", "n_fast", "n_pose")
+
+
+def b6_value(key, base, sign):
+    """the threshold 30 % lower (sign -1) / higher (+1); rate_ok: its margins from 1 30 % narrower / wider"""
+    if key == "rate_ok":
+        lo, hi = base
+        k = 1 + 0.3 * sign
+        return [round(1 - (1 - lo) * k, 3), round(1 + (hi - 1) * k, 3)]
+    return round(base * (1 + 0.3 * sign), 4)
+
+
+def b6_tables(base, runs):
+    """base: rows of the default thresholds; runs: {(key, sign): rows}"""
+    out = []
+    kb = {(r["exercise"], r["cond"], r["k"]): r for r in base if r["method"] == "M"}
+
+    def det(rows, hit, n):
+        a, b = sum(r.get(hit) or 0 for r in rows), sum(r.get(n) or 0 for r in rows)
+        return a / b if b else None
+    B = list(kb.values())
+    body = [["기본값", "", "–", f(mean(B, "rep_acc"), 3), f(mean(B, "verdict_ok")), f(det(B, "exp_hit", "exp_n")),
+             f(mean(B, "pose_rep_recall")), f(det(B, "hold_hit", "hold_n")), f(mean(B, "false_struct")),
+             f(mean(B, "false_timing")), f(mean(B, "false_pose")), ""]]
+    for key, name, v0 in B6_SET:
+        for sign in (-1, +1):
+            R = [r for r in runs.get((key, sign), []) if r["method"] == "M"]
+            if not R:
+                continue
+            same = [(r, kb[(r["exercise"], r["cond"], r["k"])]) for r in R if (r["exercise"], r["cond"], r["k"]) in kb]
+            changed = sum(any(r[v] != b[v] for v in VERDICT) for r, b in same) / len(same)
+            d_acc = mean(R, "rep_acc") - mean(B, "rep_acc")
+            mark = "**크게 움직임**" if changed >= 0.10 or abs(d_acc) >= 0.02 else ""
+            body.append([name, f"{'−' if sign < 0 else '+'}30% ({b6_value(key, v0, sign)})", f(changed),
+                         f(mean(R, "rep_acc"), 3), f(mean(R, "verdict_ok")), f(det(R, "exp_hit", "exp_n")),
+                         f(mean(R, "pose_rep_recall")), f(det(R, "hold_hit", "hold_n")), f(mean(R, "false_struct")),
+                         f(mean(R, "false_timing")), f(mean(R, "false_pose")), mark])
+    out.append(("표 B6-1. 문턱 하나씩 ±30% (dev 10시드, 잡음 없는 판정 조건 39개 × 3종목, CP-DTW)",
+                md(["문턱", "값", "판정 구성이 바뀐 클립", "반복 판정 정확도", "판정 구성 일치율", "빠르기 검출",
+                    "자세 검출", "정지 누락 검출", "허위 누락·추가", "허위 빠르기", "허위 자세", ""], body)))
+    body = []
+    for key, name, v0 in B6_SET:
+        for sign in (-1, +1):
+            R = [r for r in runs.get((key, sign), []) if r["method"] == "M"]
+            if not R:
+                continue
+            by = defaultdict(list)
+            for r in R:
+                b = kb.get((r["exercise"], r["cond"], r["k"]))
+                if b is not None:
+                    by[r["cond"]].append(any(r[v] != b[v] for v in VERDICT))
+            top = sorted(((sum(v) / len(v), c) for c, v in by.items()), reverse=True)[:4]
+            body.append([name, f"{'−' if sign < 0 else '+'}30%", ", ".join(f"{c} {x:.2f}" for x, c in top if x > 0) or "–"])
+    out.append(("표 B6-2. 판정이 가장 많이 바뀐 조건 (판정 구성이 바뀐 클립 비율, 상위 4개)",
+                md(["문턱", "방향", "조건"], body)))
+    return out
+
+
+# ---------------------------------------------------------------- B7
+B7_METHODS = (("M", "CP-DTW (서비스 설정)"), ("Mtau", "τ 고정 (자동 추정 끔)"), ("Mw1", "뼈 가중치 끔 (모두 1)"),
+              ("F", "① 프레임 전체 DTW"))
+B7_ROWS = (("V-E0", "오류 없음"), ("V-R90", "가동 범위 90%"), ("V-R80", "가동 범위 80%"), ("V-R70", "가동 범위 70%"),
+           ("V-R60", "가동 범위 60%"), ("V-X10", "주요 뼈 10°"), ("V-X20", "주요 뼈 20°"), ("V-X30", "주요 뼈 30°"),
+           ("V-X45", "상체 숙임 45°"), ("V-K5", "무릎 모임 5°"), ("V-K10", "무릎 모임 10°"), ("V-K15", "무릎 모임 15°"),
+           ("V-K20", "무릎 모임 20°"), ("V-A20", "팔 올림 20° (지적 안 할 것)"), ("V-A40", "팔 올림 40° (지적 안 할 것)"))
+
+
+def min_size(rows, method, exercise, steps, prefix, need=0.9):
+    """the smallest error size whose unit detection rate reaches `need` (linear between the steps); None: never"""
+    pts = [(d, mean(pick(rows, cond=f"B7:{prefix}{d}", exercise=exercise, method=method), "det_rate")) for d in steps]
+    pts = [(d, v) for d, v in pts if v is not None]
+    for (d0, v0), (d1, v1) in zip([(0, 0.0)] + pts, pts):
+        if v1 >= need:
+            return d1 if v1 == v0 else d0 + (need - v0) / (v1 - v0) * (d1 - d0) if v0 < need else d0
+    return None
+
+
+def b7_tables(rows):
+    T = [r for r in rows if r["split"] == "test"]
+    out = []
+    for e in EX:
+        body = []
+        for c, name in B7_ROWS:
+            R0 = pick(T, cond="B7:" + c, exercise=e)
+            if not R0:
+                continue
+            cells = []
+            for m, _ in B7_METHODS:
+                R = pick(R0, method=m)
+                if c == "V-E0":
+                    cells += [f(mean(R, "false_pose")), "", ""]
+                elif c.startswith("V-A"):                   # not a main bone: "부위" = the arm is among the two named
+                    cells += [f(mean(R, "det_rate")), f(mean(R, "hit2")), "–"]
+                else:
+                    cells += [f(mean(R, "det_rate")), f(mean(R, "main_hit")), f(mean(R, "size_mae"), 1)]
+            body.append([name] + cells)
+        out.append((f"표 B7-1 ({EXL[e]}). 자세 오류 크기 단계: 칸마다 검출률 (오류 구간 중 지적된 비율), 원인 부위 적중률, 각도 오차 (°). "
+                    "오류 없음 행은 허위 자세 판정 개/클립",
+                    md(["조건"] + [x for _, n in B7_METHODS for x in (n + " 검출", "부위", "각도 오차")], body)))
+    body = []
+    for m, name in B7_METHODS:
+        R = [r for r in pick(T, method=m) if r["cond"] != "B7:V-E0" and "+n" not in r["cond"]]
+        arm = pick(R, cond=("B7:V-A20", "B7:V-A40"))
+        main = [r for r in R if r not in arm]
+        body.append([name, f(mean(main, "det_rate")), f(mean(R, "det_rate")), f(mean(arm, "det_rate")),
+                     f(mean(R, "fa_rate"), 3), f(mean(pick(T, method=m, cond="B7:V-E0"), "false_pose")),
+                     f(min_size(T, m, "squat", (10, 20, 30), "V-X")), f(min_size(T, m, "deadlift", (10, 20, 30), "V-X")),
+                     f(min_size(T, m, "bench_press", (10, 20, 30), "V-X")), f(min_size(T, m, "squat", (5, 10, 15, 20), "V-K"))])
+    out.append(("표 B7-2. 구성 요소를 껐을 때 (11월 [Table 22] 의 τ · 뼈 항목을 현재 엔진으로). 잡음 없는 조건, test 20시드",
+                md(["방법", "자세 검출률 (팔 올림 빼고)", "자세 검출률 (팔 올림 포함, 11월 정의)", "팔 올림 지적률",
+                    "오류 없는 구간 지적률", "오류 없음 허위 자세 (개/클립)", "검출 90% 최소 크기: 스쿼트 주요 뼈 (°)",
+                    "데드리프트 (°)", "벤치프레스 (°)", "스쿼트 무릎 모임 (°)"], body)))
+    body = []
+    for c, name in (("V-E0", "오류 없음"), ("V-R70", "가동 범위 70%"), ("V-X20", "주요 뼈 20°")):
+        for m, mname in B7_METHODS:
+            cl = pick(T, cond="B7:" + c, method=m); nz = pick(T, cond="B7:" + c + "+n", method=m)
+            key = "false_pose" if c == "V-E0" else "det_rate"
+            body.append([name, mname, f(mean(cl, key)), f(mean(nz, key)), f(mean(cl, "fa_rate"), 3), f(mean(nz, "fa_rate"), 3)])
+    out.append(("표 B7-3. 실험 2 의 잡음 조건(+n)에서 τ 자동 추정이 하는 일. 검출률 (오류 없음은 허위 자세 개/클립), 오류 없는 구간 지적률",
+                md(["조건", "방법", "잡음 없음", "잡음 있음", "지적률: 잡음 없음", "지적률: 잡음 있음"], body)))
+    return out
+
+
 # ---------------------------------------------------------------- engine fixes: before / after
 FIX_KEYS = (("rep_acc", "반복 판정 정확도", 2), ("verdict_ok", "판정 구성 일치율", 2),
             ("false_struct", "허위 누락·추가", 2), ("false_timing", "허위 빠르기", 2), ("false_pose", "허위 자세", 2))
@@ -285,6 +491,25 @@ def main(argv):
     elif exp == "B3":
         t2 = [r for r in load("B3", "track2.jsonl") if not r.get("noise_cm")]
         for title, t in b3_tables(load("B3", "track1.jsonl"), load("B3", "trackb3a.jsonl"), t2, load("B3", "trackb3b.jsonl")):
+            print(f"\n### {title}\n\n{t}")
+    elif exp == "B4":
+        for title, t in b4_tables(load("B4", "trackb4.jsonl")):
+            print(f"\n### {title}\n\n{t}")
+    elif exp == "B5":
+        for title, t in b5_tables(load("B5", "trackb5.jsonl")):
+            print(f"\n### {title}\n\n{t}")
+    elif exp == "B6":
+        base = load("B6", "base.jsonl")
+        runs = {}
+        for key, _, _ in B6_SET:
+            for sign, tag in ((-1, "lo"), (+1, "hi")):
+                p = RES / "B6" / f"{key}_{tag}.jsonl"
+                if p.exists():
+                    runs[(key, sign)] = S.load(p)
+        for title, t in b6_tables(base, runs):
+            print(f"\n### {title}\n\n{t}")
+    elif exp == "B7":
+        for title, t in b7_tables(load("B7", "trackb7.jsonl")):
             print(f"\n### {title}\n\n{t}")
     elif exp == "fix":                                   # python -m eval.btab fix before.jsonl after.jsonl [split] [cond,..]
         before, after = S.load(RES / argv[1]), S.load(RES / argv[2])

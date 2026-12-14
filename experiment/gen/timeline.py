@@ -44,6 +44,9 @@ ERROR_TYPES = {
     "P2": {"name": "가동 범위 부족", "unit": "alpha", "edit": "every joint slerped towards the lockout pose (alpha)"},
     "P3": {"name": "무릎 모임", "unit": "deg", "edit": "thighs rotated so the knees move size deg to the midline (x depth), shank re-aimed, foot keeps orientation"},
     "P5": {"name": "팔 앞으로 올림", "unit": "deg", "edit": "both upper arms raised forward by size deg (forearms follow)"},
+    # B7: P5 turns the arm about its own source axis, which in the squat source is close to the arm's long axis
+    # (40 deg moves the hand 4 cm). "A" turns it about the body's left-right axis (gen.build.arms_forward)
+    "A": {"name": "팔 앞으로 올림 (몸 좌우축)", "unit": "deg", "edit": "both upper arms turned forward about the body left-right axis"},
 }
 
 

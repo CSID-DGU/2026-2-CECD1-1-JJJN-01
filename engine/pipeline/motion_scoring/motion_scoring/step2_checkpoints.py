@@ -144,12 +144,41 @@ def turns(X: Clip, cfg: Config, stops, still):
             found[pl, pr] = (depth, i0, m, i1)
     out = []
     for depth, i0, m, i1 in sorted(found.values(), key=lambda d: d[2]):
-        if out and m - out[-1][2] < 2 * near:          # the same dip seen between two pairs of walls
+        if out and (m - out[-1][2] < 2 * near or i0 <= out[-1][3]):   # the same dip seen between two pairs
+            # of walls, or two dips whose slow stretches overlap (a long shallow dip under noise): one turn
             if depth >= out[-1][0]:
                 continue
             out.pop()
         out.append((depth, i0, m, i1))
     return [(i0, m, i1) for _, i0, m, i1 in out]
+
+
+def _anchor(i0, turn, i1, n):
+    if turn is not None:
+        return turn
+    if i0 == 0 or i1 == n - 1:
+        return i1 if i0 == 0 else i0
+    return (i0 + i1) // 2
+
+
+def _disjoint(spans, n):
+    """Checkpoint stretches in time order that do not overlap. Under slow jitter a long, shallow dip can stretch
+    over other checkpoints (frames 159-377 around a turn at 314 with three turns inside it): two stretches that
+    overlap are cut between their anchors, so every unit between two checkpoints runs forward in time."""
+    out = []
+    for i0, turn, i1 in sorted(spans, key=lambda s: _anchor(*s, n)):
+        m = _anchor(i0, turn, i1, n)
+        if out:
+            p0, pt, p1 = out[-1]
+            pm = _anchor(p0, pt, p1, n)
+            if m <= pm:
+                continue                               # the same place twice: keep the first
+            if p1 >= i0:
+                p1 = max(pm, min(p1, i0 - 1, (pm + m) // 2))
+                i0 = min(max(i0, p1 + 1), m)
+                out[-1] = (min(p0, pm), pt, p1)
+        out.append((i0, turn, max(i1, i0)))
+    return out
 
 
 def detect_events(X: Clip, cfg: Config):
@@ -159,7 +188,7 @@ def detect_events(X: Clip, cfg: Config):
     still = [(i0, i1) for i0, i1 in runs if i0 == 0 or i1 == n - 1 or X.t[i1] - X.t[i0] >= cfg.pause_min_s]
     spans = [(i0, None, i1) for i0, i1 in still] + turns(X, cfg, [r for r in runs if r not in still], still)
     ev = []
-    for i0, turn, i1 in sorted(spans, key=lambda s: s[0]):
+    for i0, turn, i1 in _disjoint(spans, n):
         if turn is not None:
             typ, im = "reversal", turn
         elif i0 == 0 or i1 == n - 1:
