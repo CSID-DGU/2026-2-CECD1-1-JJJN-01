@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CP-DTW 투 트랙 실험 결과</title><style>
+:root { --ink:#1c2330; --sub:#5b6676; --line:#dfe4ec; --bg:#f6f7fa; --card:#fff; --accent:#1f6feb; --accent-bg:#eaf2ff;
+        --fg:#1c2330; --muted:#5b6676; --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); line-height:1.65; font-size:15px;
+       font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif; }
+main { max-width:1060px; margin:0 auto; padding:40px 24px 80px; }
+h1 { font-size:28px; margin:0 0 6px; letter-spacing:-0.3px; }
+h2 { font-size:20px; margin:44px 0 12px; padding-top:18px; border-top:1px solid var(--line); }
+h3 { font-size:16px; margin:22px 0 8px; }
+p { margin:8px 0; } ul,ol { margin:6px 0; padding-left:22px; } li { margin:4px 0; }
+.meta { color:var(--sub); font-size:13px; }
+.lead { font-size:16px; background:var(--card); border:1px solid var(--line); border-left:4px solid var(--accent);
+        border-radius:8px; padding:14px 18px; margin:18px 0; }
+.lead ol { margin:6px 0 0; }
+table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); margin:10px 0 14px; font-size:13.5px; }
+th,td { padding:7px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+th { background:#eef1f6; font-weight:600; }
+td.num,th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+tr.key td { background:#f7faff; }
+.hd-a { text-align:center; } .hd-b { text-align:center; background:#f4efe6; }
+.ci { color:var(--sub); font-size:12px; font-weight:400; }
+.m { color:var(--accent); font-weight:700; }
+.fig { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin:12px 0; }
+.fig p { color:var(--sub); font-size:13px; margin:6px 2px 0; }
+.note { background:#fff6e0; border:1px solid #f0d9a4; color:#5c3a00; border-radius:8px; padding:10px 14px; margin:12px 0; font-size:14px; }
+code { background:#eef1f6; padding:1px 5px; border-radius:4px; font-size:13px; font-family:Consolas,"D2Coding",monospace; }
+pre { background:#10151f; color:#e6ebf3; padding:14px 16px; border-radius:8px; overflow-x:auto; font-size:13px; }
+pre code { background:none; color:inherit; padding:0; }
+@media (max-width:760px) { table { display:block; overflow-x:auto; } }
+</style></head><body><main>
+
+<h1>CP-DTW 투 트랙 실험 결과 — 수정 전후</h1>
+<p class="meta">스쿼트 · 데드리프트 · 벤치프레스 · 실험 1 (정렬) 810쌍 + 실험 2 (자세 판정) 1440쌍 · 엔진 수정 전과 후에 한 번씩 ·
+수치는 test 시드 20개 기준 · 계획: <code>two_track_plan.md</code>, <code>plan.html</code></p>
+
+<div class="lead"><b>결과 네 줄</b>
+<ol>
+  <li><b>실험 1 (정렬).</b> 횟수가 같으면 CP-DTW 와 DTW 짝짓기 는 같다. 횟수가 다르면 "앞에서부터 순서대로 짝짓는다"는 기준에서 CP-DTW 만 맞는다 (반복 판정 정확도 0.99–1.00 대 0.66–0.73). 순서와 무관하게 남는 차이는 하나다: 7회 중 하나가 얕을 때 DTW 짝짓기 는 그 반복을 60 / 60쌍에서 '추가'로 돌린다 (CP-DTW 0 / 60).</li>
+  <li><b>실험 2 (자세 판정).</b> 잡음이 없으면 정상 반복 오경보율은 0.00–0.03 로 낮고, 스쿼트 · 데드리프트는 20° 이상 · 가동 범위 80% 이하의 오류를 모두 찾는다. 수정 전 엔진은 벤치프레스의 가동 범위 60% 반복을 0.05 만 찾았다. 관절 좌표에 σ 0.5 cm 잡음을 넣자 수정 전 엔진은 정상 반복의 0.10–0.70 에 자세 판정을 붙였다.</li>
+  <li><b>코드 수정 3건.</b> ① 얕은 반복의 방향 전환 검출 ② 정지 판정의 비대칭 ③ 자세 허용 오차 τ 의 추정. 벤치프레스 얕은 반복의 누락은 15 / 60 → 0 / 60쌍, 잡음 조건의 오경보율은 0.10–0.70 → 0.05–0.30 이 됐다.</li>
+  <li><b>대가와 남은 것.</b> τ 가 커지면서 가장 작은 오류(10°)의 검출률은 0.97 → 0.90 로 내려갔다. 벤치프레스의 가동 범위 60% + 잡음 조건은 여전히 구조 판정이 깨진다 (19 / 20쌍).</li>
+</ol></div>
+
+<h2>1. 설정</h2>
+<table><tr><th></th><th>실험 1 — 정렬</th><th>실험 2 — 자세 판정</th></tr>
+<tr><td>질문</td><td>반복 구조가 다를 때 누가 맞게 짝짓는가</td><td>정렬이 맞았을 때 자세가 다른 곳을 얼마나 작은 크기부터, 어느 부위로, 몇 도로 찾는가. 차이가 없을 때 조용한가</td></tr>
+<tr><td>코치 · 학생</td><td>코치 5회. 학생 5 / 3 / 7회</td><td>둘 다 5회 (정렬 문제를 섞지 않는다)</td></tr>
+<tr><td>넣는 차이</td><td>없음 / 2번째 반복 ×1.6 느리게 (T) / 2번째 반복 가동 범위 70% (P)</td>
+    <td>2 · 4번째 반복에만: 가동 범위 90% / 80% / 70% / 60%, 주동 부위 오류 10° / 20° / 30°. 나머지 반복과 락아웃 자세는 정상</td></tr>
+<tr><td>조건 수</td><td>9개</td><td>8개 × 잡음 2단계 (없음 / 관절 좌표마다 σ 0.5 cm, 프레임마다 독립) = 16개</td></tr>
+<tr><td>방법</td><td>CP-DTW (서비스 설정) 대 DTW 짝짓기 (CP-DTW 의 특징 · 판정을 그대로 쓰고 체크포인트만 프레임 DTW 경로로 짝지음. 독립된 DTW 짝짓기 가 아니라 CP-DTW 의 짝짓기 단계만 바꾼 변형이다)</td><td>CP-DTW (서비스 설정) 하나. 비교 대상 없이 판정 단계의 성능을 잰다</td></tr>
+<tr><td>쌍 수</td><td>3종목 × 9 × 시드 30 = 810</td><td>3종목 × 16 × 시드 30 = 1440</td></tr></table>
+<ul>
+  <li><b>시드</b> — dev 10개로 고를 것을 고르고 (DTW 짝짓기 의 허용 오차, 엔진 수정 내용과 설정값), test 20개로 보고한다. test 는 수정 전에 한 번, 수정 후에 한 번 돌렸다.</li>
+  <li><b>생성기 검증</b> — 3종목 모두 정답 경로로 채점하면 정렬 정확도가 0.99 이상, 클립을 자기 자신과 비교하면 판정이 0개다 (<code>check_setup.py</code>).</li>
+  <li>아래 표에서 "a → b" 는 수정 전 → 수정 후이고, 0.05 이상 바뀐 칸을 굵게 적었다.</li>
+</ul>
+
+<h2>2. 실험 1 — 정렬: CP-DTW 대 DTW 짝짓기 (수정 후 엔진)</h2>
+<div class="note"><b>읽는 법.</b> 반복이 서로 같아서 "처음 두 번이 빠졌다"와 "끝 두 번이 빠졌다"는 자세만으로 구별되지 않는다. 왼쪽 네 지표는 "앞에서부터 순서대로 짝짓고 남는 끝이 누락 · 추가"라는 약속으로 채점하고, 오른쪽 세 지표는 그 약속과 무관하다. DTW 짝짓기 의 낮은 점수는 대부분 다른 자리에 놓았기 때문이지 깨졌기 때문이 아니다.</div>
+<h3>표 1. 종목 × 횟수 × 방법</h3>
+<table><tr><th rowspan='2'>종목</th><th rowspan='2'>횟수</th><th rowspan='2'>방법</th><th colspan='4' class='hd-a'>순서 약속 기준</th><th colspan='3' class='hd-b'>순서 무관</th></tr><tr><th class='num'>반복 판정 정확도 ↑ <span class='ci'>[95% CI]</span></th><th class='num'>구조 F1 ↑</th><th class='num'>정렬 정확도 ↑</th><th class='num'>허위 판정 / 분 ↓</th><th class='num'>판정 구성 일치율 ↑</th><th class='num'>누락 · 추가 개수 ↑</th><th class='num'>위상 정렬 ↑</th></tr>
+<tr><td rowspan='4'>스쿼트</td><td rowspan='2'>같음</td><td><span class=m>CP-DTW</span></td><td class='num'>0.99 <span class='ci'>[0.98, 0.99]</span></td><td class='num'>1.00</td><td class='num'>0.93</td><td class='num'>0.56</td><td class='num'>0.88</td><td class='num'>1.00</td><td class='num'>0.97</td></tr>
+<tr><td>DTW 짝짓기</td><td class='num'>0.99 <span class='ci'>[0.98, 0.99]</span></td><td class='num'>1.00</td><td class='num'>0.96</td><td class='num'>0.56</td><td class='num'>0.88</td><td class='num'>1.00</td><td class='num'>0.97</td></tr>
+<tr class=key><td rowspan='2'><b>다름</b></td><td><span class=m>CP-DTW</span></td><td class='num'>0.99 <span class='ci'>[0.99, 1.00]</span></td><td class='num'>1.00</td><td class='num'>0.79</td><td class='num'>0.33</td><td class='num'>0.93</td><td class='num'>1.00</td><td class='num'>0.84</td></tr>
+<tr class=key><td>DTW 짝짓기</td><td class='num'>0.73 <span class='ci'>[0.71, 0.75]</span></td><td class='num'>0.35</td><td class='num'>0.40</td><td class='num'>5.45</td><td class='num'>0.83</td><td class='num'>1.00</td><td class='num'>0.85</td></tr>
+<tr><td rowspan='4'>데드리프트</td><td rowspan='2'>같음</td><td><span class=m>CP-DTW</span></td><td class='num'>1.00 <span class='ci'>[1.00, 1.00]</span></td><td class='num'>1.00</td><td class='num'>0.92</td><td class='num'>0.21</td><td class='num'>1.00</td><td class='num'>1.00</td><td class='num'>0.89</td></tr>
+<tr><td>DTW 짝짓기</td><td class='num'>1.00 <span class='ci'>[1.00, 1.00]</span></td><td class='num'>1.00</td><td class='num'>0.91</td><td class='num'>0.21</td><td class='num'>1.00</td><td class='num'>1.00</td><td class='num'>0.87</td></tr>
+<tr class=key><td rowspan='2'><b>다름</b></td><td><span class=m>CP-DTW</span></td><td class='num'>1.00 <span class='ci'>[1.00, 1.00]</span></td><td class='num'>1.00</td><td class='num'>0.76</td><td class='num'>0.26</td><td class='num'>0.99</td><td class='num'>1.00</td><td class='num'>0.76</td></tr>
+<tr class=key><td>DTW 짝짓기</td><td class='num'>0.69 <span class='ci'>[0.66, 0.71]</span></td><td class='num'>0.26</td><td class='num'>0.42</td><td class='num'>2.85</td><td class='num'>0.82</td><td class='num'>1.00</td><td class='num'>0.77</td></tr>
+<tr><td rowspan='4'>벤치프레스</td><td rowspan='2'>같음</td><td><span class=m>CP-DTW</span></td><td class='num'>0.99 <span class='ci'>[0.98, 1.00]</span></td><td class='num'>1.00</td><td class='num'>0.94</td><td class='num'>1.72</td><td class='num'>0.90</td><td class='num'>1.00</td><td class='num'>0.94</td></tr>
+<tr><td>DTW 짝짓기</td><td class='num'>0.99 <span class='ci'>[0.98, 1.00]</span></td><td class='num'>1.00</td><td class='num'>0.93</td><td class='num'>1.72</td><td class='num'>0.90</td><td class='num'>1.00</td><td class='num'>0.92</td></tr>
+<tr class=key><td rowspan='2'><b>다름</b></td><td><span class=m>CP-DTW</span></td><td class='num'>0.99 <span class='ci'>[0.99, 1.00]</span></td><td class='num'>1.00</td><td class='num'>0.77</td><td class='num'>1.57</td><td class='num'>0.94</td><td class='num'>1.00</td><td class='num'>0.80</td></tr>
+<tr class=key><td>DTW 짝짓기</td><td class='num'>0.66 <span class='ci'>[0.64, 0.69]</span></td><td class='num'>0.22</td><td class='num'>0.41</td><td class='num'>5.91</td><td class='num'>0.78</td><td class='num'>1.00</td><td class='num'>0.81</td></tr></table>
+<div class="fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 300" width="100%" style="max-width:860px" role="img" aria-label="반복 판정 정확도 (순서 약속 기준, 수정 후)" font-family="Pretendard, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif">
+<rect width="860" height="300" fill="var(--card, #ffffff)"/>
+<line x1="8" y1="18" x2="24" y2="18" stroke="var(--s1, #2a78d6)" stroke-width="3" stroke-linecap="round"/>
+<text x="30" y="22" font-size="12" fill="var(--fg, #1d2321)">CP-DTW</text>
+<line x1="91.2" y1="18" x2="107.2" y2="18" stroke="var(--s2, #eb6834)" stroke-width="3" stroke-linecap="round"/>
+<text x="113.2" y="22" font-size="12" fill="var(--fg, #1d2321)">DTW 짝짓기</text>
+<line x1="46" y1="264.0" x2="846" y2="264.0" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="268.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0.00</text>
+<line x1="46" y1="209.5" x2="846" y2="209.5" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="213.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0.25</text>
+<line x1="46" y1="155.0" x2="846" y2="155.0" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="159.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0.50</text>
+<line x1="46" y1="100.5" x2="846" y2="100.5" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="104.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0.75</text>
+<line x1="46" y1="46.0" x2="846" y2="46.0" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="50.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">1.00</text>
+<g><title>CP-DTW · 스쿼트 · 같음: 0.99</title><rect x="86.7" y="46" width="28.0" height="218" fill="transparent"/><path d="M89.7,264 L89.7,52.5 Q89.7,48.5 93.7,48.5 L107.7,48.5 Q111.7,48.5 111.7,52.5 L111.7,264 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="100.7" y="43.5" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.99</text>
+<g><title>DTW 짝짓기 · 스쿼트 · 같음: 0.99</title><rect x="110.7" y="46" width="28.0" height="218" fill="transparent"/><path d="M113.7,264 L113.7,52.5 Q113.7,48.5 117.7,48.5 L131.7,48.5 Q135.7,48.5 135.7,52.5 L135.7,264 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="124.7" y="43.5" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.99</text>
+<text x="112.7" y="282" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">스쿼트 · 같음</text>
+<g><title>CP-DTW · 스쿼트 · 다름: 0.99</title><rect x="220.0" y="46" width="28.0" height="218" fill="transparent"/><path d="M223.0,264 L223.0,51.4 Q223.0,47.4 227.0,47.4 L241.0,47.4 Q245.0,47.4 245.0,51.4 L245.0,264 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="234.0" y="42.4" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.99</text>
+<g><title>DTW 짝짓기 · 스쿼트 · 다름: 0.73</title><rect x="244.0" y="46" width="28.0" height="218" fill="transparent"/><path d="M247.0,264 L247.0,108.7 Q247.0,104.7 251.0,104.7 L265.0,104.7 Q269.0,104.7 269.0,108.7 L269.0,264 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="258.0" y="99.7" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.73</text>
+<text x="246.0" y="282" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">스쿼트 · 다름</text>
+<g><title>CP-DTW · 데드리프트 · 같음: 1.00</title><rect x="353.3" y="46" width="28.0" height="218" fill="transparent"/><path d="M356.3,264 L356.3,50.0 Q356.3,46.0 360.3,46.0 L374.3,46.0 Q378.3,46.0 378.3,50.0 L378.3,264 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="367.3" y="41.0" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">1.00</text>
+<g><title>DTW 짝짓기 · 데드리프트 · 같음: 1.00</title><rect x="377.3" y="46" width="28.0" height="218" fill="transparent"/><path d="M380.3,264 L380.3,50.0 Q380.3,46.0 384.3,46.0 L398.3,46.0 Q402.3,46.0 402.3,50.0 L402.3,264 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="391.3" y="41.0" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">1.00</text>
+<text x="379.3" y="282" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">데드리프트 · 같음</text>
+<g><title>CP-DTW · 데드리프트 · 다름: 1.00</title><rect x="486.7" y="46" width="28.0" height="218" fill="transparent"/><path d="M489.7,264 L489.7,50.2 Q489.7,46.2 493.7,46.2 L507.7,46.2 Q511.7,46.2 511.7,50.2 L511.7,264 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="500.7" y="41.2" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">1.00</text>
+<g><title>DTW 짝짓기 · 데드리프트 · 다름: 0.69</title><rect x="510.7" y="46" width="28.0" height="218" fill="transparent"/><path d="M513.7,264 L513.7,117.7 Q513.7,113.7 517.7,113.7 L531.7,113.7 Q535.7,113.7 535.7,117.7 L535.7,264 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="524.7" y="108.7" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.69</text>
+<text x="512.7" y="282" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">데드리프트 · 다름</text>
+<g><title>CP-DTW · 벤치프레스 · 같음: 0.99</title><rect x="620.0" y="46" width="28.0" height="218" fill="transparent"/><path d="M623.0,264 L623.0,52.2 Q623.0,48.2 627.0,48.2 L641.0,48.2 Q645.0,48.2 645.0,52.2 L645.0,264 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="634.0" y="43.2" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.99</text>
+<g><title>DTW 짝짓기 · 벤치프레스 · 같음: 0.99</title><rect x="644.0" y="46" width="28.0" height="218" fill="transparent"/><path d="M647.0,264 L647.0,52.2 Q647.0,48.2 651.0,48.2 L665.0,48.2 Q669.0,48.2 669.0,52.2 L669.0,264 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="658.0" y="43.2" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.99</text>
+<text x="646.0" y="282" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">벤치프레스 · 같음</text>
+<g><title>CP-DTW · 벤치프레스 · 다름: 0.99</title><rect x="753.3" y="46" width="28.0" height="218" fill="transparent"/><path d="M756.3,264 L756.3,51.1 Q756.3,47.1 760.3,47.1 L774.3,47.1 Q778.3,47.1 778.3,51.1 L778.3,264 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="767.3" y="42.1" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.99</text>
+<g><title>DTW 짝짓기 · 벤치프레스 · 다름: 0.66</title><rect x="777.3" y="46" width="28.0" height="218" fill="transparent"/><path d="M780.3,264 L780.3,123.5 Q780.3,119.5 784.3,119.5 L798.3,119.5 Q802.3,119.5 802.3,123.5 L802.3,264 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="791.3" y="114.5" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.66</text>
+<text x="779.3" y="282" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">벤치프레스 · 다름</text>
+</svg><p>그림 1. 반복 판정 정확도. 횟수가 같으면 두 막대가 같고, 다르면 DTW 짝짓기 만 내려간다 (순서 약속 기준).</p></div>
+<h3>표 2. 넣은 차이를 찾았는가</h3>
+<table><tr><th rowspan='2'>종목</th><th rowspan='2'>방법</th><th colspan='3' class='num'>느린 반복 검출 ↑</th><th colspan='3' class='num'>자세 차이 검출률 ↑</th><th colspan='3' class='num'>얕은 반복을 '추가'로 돌린 비율 ↓</th></tr><tr><th class='num'>T</th><th class='num'>C3+T</th><th class='num'>C7+T</th><th class='num'>P</th><th class='num'>C3+P</th><th class='num'>C7+P</th><th class='num'>P</th><th class='num'>C3+P</th><th class='num'>C7+P</th></tr>
+<tr><td rowspan='2'>스쿼트</td><td><span class=m>CP-DTW</span></td><td class='num'>1.00</td><td class='num'>1.00</td><td class='num'>1.00</td><td class='num'>0.67</td><td class='num'>0.67</td><td class='num'>0.67</td><td class='num'>0.00</td><td class='num'>0.00</td><td class='num'>0.00</td></tr>
+<tr><td>DTW 짝짓기</td><td class='num'>1.00</td><td class='num'>1.00</td><td class='num'>1.00</td><td class='num'>0.67</td><td class='num'>0.67</td><td class='num'>0.00</td><td class='num'>0.00</td><td class='num'>0.00</td><td class='num'>1.00</td></tr>
+<tr><td rowspan='2'>데드리프트</td><td><span class=m>CP-DTW</span></td><td class='num'>1.00</td><td class='num'>1.00</td><td class='num'>1.00</td><td class='num'>0.75</td><td class='num'>0.75</td><td class='num'>0.75</td><td class='num'>0.00</td><td class='num'>0.00</td><td class='num'>0.00</td></tr>
+<tr><td>DTW 짝짓기</td><td class='num'>1.00</td><td class='num'>1.00</td><td class='num'>1.00</td><td class='num'>0.75</td><td class='num'>0.75</td><td class='num'>0.00</td><td class='num'>0.00</td><td class='num'>0.00</td><td class='num'>1.00</td></tr>
+<tr><td rowspan='2'>벤치프레스</td><td><span class=m>CP-DTW</span></td><td class='num'>1.00</td><td class='num'>1.00</td><td class='num'>1.00</td><td class='num'>0.67</td><td class='num'>0.67</td><td class='num'>0.67</td><td class='num'>0.00</td><td class='num'>0.00</td><td class='num'>0.00</td></tr>
+<tr><td>DTW 짝짓기</td><td class='num'>1.00</td><td class='num'>0.97</td><td class='num'>1.00</td><td class='num'>0.67</td><td class='num'>0.67</td><td class='num'>–</td><td class='num'>0.00</td><td class='num'>0.00</td><td class='num'>1.00</td></tr></table>
+<div class="fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 280" width="100%" style="max-width:560px" role="img" aria-label="C7+P: 얕은 반복을 &#x27;추가&#x27;로 돌린 비율 (수정 후)" font-family="Pretendard, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif">
+<rect width="560" height="280" fill="var(--card, #ffffff)"/>
+<line x1="8" y1="18" x2="24" y2="18" stroke="var(--s1, #2a78d6)" stroke-width="3" stroke-linecap="round"/>
+<text x="30" y="22" font-size="12" fill="var(--fg, #1d2321)">CP-DTW</text>
+<line x1="91.2" y1="18" x2="107.2" y2="18" stroke="var(--s2, #eb6834)" stroke-width="3" stroke-linecap="round"/>
+<text x="113.2" y="22" font-size="12" fill="var(--fg, #1d2321)">DTW 짝짓기</text>
+<line x1="46" y1="244.0" x2="546" y2="244.0" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="248.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0.00</text>
+<line x1="46" y1="194.5" x2="546" y2="194.5" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="198.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0.25</text>
+<line x1="46" y1="145.0" x2="546" y2="145.0" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="149.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0.50</text>
+<line x1="46" y1="95.5" x2="546" y2="95.5" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="99.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0.75</text>
+<line x1="46" y1="46.0" x2="546" y2="46.0" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="50.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">1.00</text>
+<g><title>CP-DTW · 스쿼트: 0.00</title><rect x="103.3" y="46" width="28.0" height="198" fill="transparent"/><path d="M106.3,244 L106.3,244.0 Q106.3,244.0 106.3,244.0 L128.3,244.0 Q128.3,244.0 128.3,244.0 L128.3,244 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="117.3" y="239.0" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.00</text>
+<g><title>DTW 짝짓기 · 스쿼트: 1.00</title><rect x="127.3" y="46" width="28.0" height="198" fill="transparent"/><path d="M130.3,244 L130.3,50.0 Q130.3,46.0 134.3,46.0 L148.3,46.0 Q152.3,46.0 152.3,50.0 L152.3,244 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="141.3" y="41.0" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">1.00</text>
+<text x="129.3" y="262" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">스쿼트</text>
+<g><title>CP-DTW · 데드리프트: 0.00</title><rect x="270.0" y="46" width="28.0" height="198" fill="transparent"/><path d="M273.0,244 L273.0,244.0 Q273.0,244.0 273.0,244.0 L295.0,244.0 Q295.0,244.0 295.0,244.0 L295.0,244 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="284.0" y="239.0" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.00</text>
+<g><title>DTW 짝짓기 · 데드리프트: 1.00</title><rect x="294.0" y="46" width="28.0" height="198" fill="transparent"/><path d="M297.0,244 L297.0,50.0 Q297.0,46.0 301.0,46.0 L315.0,46.0 Q319.0,46.0 319.0,50.0 L319.0,244 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="308.0" y="41.0" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">1.00</text>
+<text x="296.0" y="262" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">데드리프트</text>
+<g><title>CP-DTW · 벤치프레스: 0.00</title><rect x="436.7" y="46" width="28.0" height="198" fill="transparent"/><path d="M439.7,244 L439.7,244.0 Q439.7,244.0 439.7,244.0 L461.7,244.0 Q461.7,244.0 461.7,244.0 L461.7,244 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="450.7" y="239.0" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.00</text>
+<g><title>DTW 짝짓기 · 벤치프레스: 1.00</title><rect x="460.7" y="46" width="28.0" height="198" fill="transparent"/><path d="M463.7,244 L463.7,50.0 Q463.7,46.0 467.7,46.0 L481.7,46.0 Q485.7,46.0 485.7,50.0 L485.7,244 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="474.7" y="41.0" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">1.00</text>
+<text x="462.7" y="262" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">벤치프레스</text>
+</svg><p>그림 2. 학생이 7회를 하고 2번째가 얕을 때, 그 반복을 '추가'로 돌린 비율. DTW 짝짓기 는 가장 안 맞는 반복을 짝 없는 쪽으로 돌리므로 자세 차이를 보고하지 못한다. 차이가 없는 C7 에서도 2번째 반복을 14 / 60쌍에서 '추가'로 골랐다.</p></div>
+<h3>표 3. 통계 (CP-DTW 대 DTW 짝짓기, 같은 쌍끼리 Wilcoxon, 종목 3개에 Holm 보정)</h3>
+<table><tr><th rowspan="2">종목</th><th colspan="3" class="num">반복 판정 정확도, 횟수 다름 (n = 120)</th><th colspan="3" class="num">판정 구성 일치율, C7+P (n = 20)</th><th colspan="3" class="num">판정 구성 일치율, 나머지 5조건 (n = 100)</th></tr>
+<tr><th class='num'>CP-DTW</th><th class='num'>DTW 짝짓기</th><th class='num'>p</th><th class='num'>CP-DTW</th><th class='num'>DTW 짝짓기</th><th class='num'>p</th><th class='num'>CP-DTW</th><th class='num'>DTW 짝짓기</th><th class='num'>p</th></tr><tr><td>스쿼트</td><td class='num'>0.99</td><td class='num'>0.73</td><td class='num'>< 0.001</td><td class='num'>0.90</td><td class='num'>0.30</td><td class='num'>0.003</td><td class='num'>0.93</td><td class='num'>0.94</td><td class='num'>1.000</td></tr><tr><td>데드리프트</td><td class='num'>1.00</td><td class='num'>0.69</td><td class='num'>< 0.001</td><td class='num'>1.00</td><td class='num'>0.00</td><td class='num'>< 0.001</td><td class='num'>0.99</td><td class='num'>0.98</td><td class='num'>1.000</td></tr><tr><td>벤치프레스</td><td class='num'>0.99</td><td class='num'>0.66</td><td class='num'>< 0.001</td><td class='num'>0.95</td><td class='num'>0.05</td><td class='num'>< 0.001</td><td class='num'>0.94</td><td class='num'>0.93</td><td class='num'>1.000</td></tr></table>
+<ul>
+  <li>횟수가 같으면 차이가 없다. 횟수가 다르면 순서 약속 기준으로 CP-DTW 가 앞서고, 순서와 무관한 지표는 C7+P 에서만 갈린다.</li>
+  <li>느린 반복은 횟수가 달라도 두 방법 모두 찾는다. 빠르기 판정에서는 우위가 없다.</li>
+  <li>두 방법은 체크포인트 검출과 판정 규칙을 함께 쓰므로, 4장의 수정은 두 방법에 똑같이 들어갔다. 위 결론은 수정 전후로 같다 (5장 표 8).</li>
+</ul>
+
+<h2>3. 실험 2 — 자세 판정 단계</h2>
+<h3>표 4. 차이가 없는 반복에서 조용한가</h3>
+<table><tr><th>종목</th><th>잡음</th><th class='num'>정상 반복 오경보율 ↓ (전 조건)</th><th class='num'>그중 차이 없는 클립 (E0)</th><th class='num'>구조 훼손율 ↓</th><th class='num'>τ (°)</th></tr>
+<tr><td rowspan='2'>스쿼트</td><td>없음</td><td class='num'>0.02 → 0.02</td><td class='num'>0.03 → 0.03</td><td class='num'>0.00 → 0.00</td><td class='num'><b>3.00 → 3.13</b></td></tr>
+<tr><td>σ 0.5 cm</td><td class='num'><b>0.21 → 0.05</b></td><td class='num'><b>0.17 → 0.05</b></td><td class='num'>0.00 → 0.00</td><td class='num'><b>3.00 → 3.56</b></td></tr>
+<tr><td rowspan='2'>데드리프트</td><td>없음</td><td class='num'>0.00 → 0.00</td><td class='num'>0.00 → 0.00</td><td class='num'>0.00 → 0.00</td><td class='num'>3.00 → 3.00</td></tr>
+<tr><td>σ 0.5 cm</td><td class='num'>0.10 → 0.10</td><td class='num'>0.10 → 0.10</td><td class='num'><b>0.46 → 0.05</b></td><td class='num'><b>3.00 → 3.09</b></td></tr>
+<tr><td rowspan='2'>벤치프레스</td><td>없음</td><td class='num'>0.03 → 0.02</td><td class='num'>0.03 → 0.02</td><td class='num'><b>0.15 → 0.00</b></td><td class='num'><b>3.00 → 3.27</b></td></tr>
+<tr><td>σ 0.5 cm</td><td class='num'><b>0.70 → 0.30</b></td><td class='num'><b>0.64 → 0.29</b></td><td class='num'><b>0.28 → 0.16</b></td><td class='num'><b>3.00 → 3.97</b></td></tr></table>
+<div class="fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 300" width="100%" style="max-width:860px" role="img" aria-label="정상 반복 오경보율" font-family="Pretendard, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif">
+<rect width="860" height="300" fill="var(--card, #ffffff)"/>
+<line x1="8" y1="18" x2="24" y2="18" stroke="var(--s1, #2a78d6)" stroke-width="3" stroke-linecap="round"/>
+<text x="30" y="22" font-size="12" fill="var(--fg, #1d2321)">수정 전</text>
+<line x1="76.8" y1="18" x2="92.8" y2="18" stroke="var(--s2, #eb6834)" stroke-width="3" stroke-linecap="round"/>
+<text x="98.8" y="22" font-size="12" fill="var(--fg, #1d2321)">수정 후</text>
+<line x1="46" y1="264.0" x2="846" y2="264.0" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="268.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0.00</text>
+<line x1="46" y1="209.5" x2="846" y2="209.5" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="213.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0.25</text>
+<line x1="46" y1="155.0" x2="846" y2="155.0" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="159.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0.50</text>
+<line x1="46" y1="100.5" x2="846" y2="100.5" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="104.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0.75</text>
+<line x1="46" y1="46.0" x2="846" y2="46.0" stroke="var(--line, #dfe3e0)"/>
+<text x="40" y="50.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">1.00</text>
+<g><title>수정 전 · 스쿼트 · 잡음 없음: 0.02</title><rect x="86.7" y="46" width="28.0" height="218" fill="transparent"/><path d="M89.7,264 L89.7,262.0 Q89.7,260.0 91.7,260.0 L109.7,260.0 Q111.7,260.0 111.7,262.0 L111.7,264 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="100.7" y="255.0" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.02</text>
+<g><title>수정 후 · 스쿼트 · 잡음 없음: 0.02</title><rect x="110.7" y="46" width="28.0" height="218" fill="transparent"/><path d="M113.7,264 L113.7,262.0 Q113.7,260.0 115.7,260.0 L133.7,260.0 Q135.7,260.0 135.7,262.0 L135.7,264 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="124.7" y="255.0" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.02</text>
+<text x="112.7" y="282" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">스쿼트 · 잡음 없음</text>
+<g><title>수정 전 · 스쿼트 · 잡음 σ 0.5 cm: 0.21</title><rect x="220.0" y="46" width="28.0" height="218" fill="transparent"/><path d="M223.0,264 L223.0,222.9 Q223.0,218.9 227.0,218.9 L241.0,218.9 Q245.0,218.9 245.0,222.9 L245.0,264 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="234.0" y="213.9" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.21</text>
+<g><title>수정 후 · 스쿼트 · 잡음 σ 0.5 cm: 0.05</title><rect x="244.0" y="46" width="28.0" height="218" fill="transparent"/><path d="M247.0,264 L247.0,257.1 Q247.0,253.1 251.0,253.1 L265.0,253.1 Q269.0,253.1 269.0,257.1 L269.0,264 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="258.0" y="248.1" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.05</text>
+<text x="246.0" y="282" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">스쿼트 · 잡음 σ 0.5 cm</text>
+<g><title>수정 전 · 데드리프트 · 잡음 없음: 0.00</title><rect x="353.3" y="46" width="28.0" height="218" fill="transparent"/><path d="M356.3,264 L356.3,264.0 Q356.3,264.0 356.3,264.0 L378.3,264.0 Q378.3,264.0 378.3,264.0 L378.3,264 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="367.3" y="259.0" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.00</text>
+<g><title>수정 후 · 데드리프트 · 잡음 없음: 0.00</title><rect x="377.3" y="46" width="28.0" height="218" fill="transparent"/><path d="M380.3,264 L380.3,264.0 Q380.3,264.0 380.3,264.0 L402.3,264.0 Q402.3,264.0 402.3,264.0 L402.3,264 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="391.3" y="259.0" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.00</text>
+<text x="379.3" y="282" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">데드리프트 · 잡음 없음</text>
+<g><title>수정 전 · 데드리프트 · 잡음 σ 0.5 cm: 0.10</title><rect x="486.7" y="46" width="28.0" height="218" fill="transparent"/><path d="M489.7,264 L489.7,246.2 Q489.7,242.2 493.7,242.2 L507.7,242.2 Q511.7,242.2 511.7,246.2 L511.7,264 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="500.7" y="237.2" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.10</text>
+<g><title>수정 후 · 데드리프트 · 잡음 σ 0.5 cm: 0.10</title><rect x="510.7" y="46" width="28.0" height="218" fill="transparent"/><path d="M513.7,264 L513.7,246.2 Q513.7,242.2 517.7,242.2 L531.7,242.2 Q535.7,242.2 535.7,246.2 L535.7,264 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="524.7" y="237.2" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.10</text>
+<text x="512.7" y="282" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">데드리프트 · 잡음 σ 0.5 cm</text>
+<g><title>수정 전 · 벤치프레스 · 잡음 없음: 0.03</title><rect x="620.0" y="46" width="28.0" height="218" fill="transparent"/><path d="M623.0,264 L623.0,260.4 Q623.0,256.8 626.6,256.8 L641.4,256.8 Q645.0,256.8 645.0,260.4 L645.0,264 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="634.0" y="251.8" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.03</text>
+<g><title>수정 후 · 벤치프레스 · 잡음 없음: 0.02</title><rect x="644.0" y="46" width="28.0" height="218" fill="transparent"/><path d="M647.0,264 L647.0,262.1 Q647.0,260.3 648.9,260.3 L667.1,260.3 Q669.0,260.3 669.0,262.1 L669.0,264 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="658.0" y="255.3" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.02</text>
+<text x="646.0" y="282" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">벤치프레스 · 잡음 없음</text>
+<g><title>수정 전 · 벤치프레스 · 잡음 σ 0.5 cm: 0.70</title><rect x="753.3" y="46" width="28.0" height="218" fill="transparent"/><path d="M756.3,264 L756.3,115.7 Q756.3,111.7 760.3,111.7 L774.3,111.7 Q778.3,111.7 778.3,115.7 L778.3,264 Z" fill="var(--s1, #2a78d6)"/></g>
+<text x="767.3" y="106.7" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.70</text>
+<g><title>수정 후 · 벤치프레스 · 잡음 σ 0.5 cm: 0.30</title><rect x="777.3" y="46" width="28.0" height="218" fill="transparent"/><path d="M780.3,264 L780.3,202.9 Q780.3,198.9 784.3,198.9 L798.3,198.9 Q802.3,198.9 802.3,202.9 L802.3,264 Z" fill="var(--s2, #eb6834)"/></g>
+<text x="791.3" y="193.9" font-size="10.5" text-anchor="middle" fill="var(--fg, #1d2321)">0.30</text>
+<text x="779.3" y="282" font-size="12" text-anchor="middle" fill="var(--fg, #1d2321)">벤치프레스 · 잡음 σ 0.5 cm</text>
+</svg><p>그림 3. 정상 반복 오경보율: 오류를 넣지 않은 반복(1 · 3 · 5번째, E0 는 5개 모두)에 자세 판정이 붙은 비율.</p></div>
+<h3>표 5. 오류를 넣은 반복을 찾는가 (오류 반복 검출률, 수정 전 → 수정 후)</h3>
+<table><tr><th rowspan='2'>종목</th><th rowspan='2'>잡음</th><th colspan='4' class='num'>가동 범위 부족</th><th colspan='3' class='num'>주동 부위 오류 (스쿼트 · 데드리프트: 상체 숙임, 벤치프레스: 팔 치우침)</th></tr><tr><th class='num'>90%</th><th class='num'>80%</th><th class='num'>70%</th><th class='num'>60%</th><th class='num'>10°</th><th class='num'>20°</th><th class='num'>30°</th></tr>
+<tr><td rowspan='2'>스쿼트</td><td>없음</td><td class='num'>0.97 → 0.95</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'><b>1.00 → 0.95</b></td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td></tr>
+<tr><td>σ 0.5 cm</td><td class='num'><b>1.00 → 0.90</b></td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'><b>1.00 → 0.90</b></td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td></tr>
+<tr><td rowspan='2'>데드리프트</td><td>없음</td><td class='num'>0.72 → 0.72</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td></tr>
+<tr><td>σ 0.5 cm</td><td class='num'>0.88 → 0.88</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td></tr>
+<tr><td rowspan='2'>벤치프레스</td><td>없음</td><td class='num'><b>0.93 → 0.82</b></td><td class='num'>1.00 → 1.00</td><td class='num'><b>0.88 → 1.00</b></td><td class='num'><b>0.05 → 1.00</b></td><td class='num'>0.82 → 0.78</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td></tr>
+<tr><td>σ 0.5 cm</td><td class='num'><b>0.97 → 0.85</b></td><td class='num'>0.97 → 1.00</td><td class='num'><b>0.75 → 1.00</b></td><td class='num'>0.90 → 0.93</td><td class='num'><b>0.97 → 0.78</b></td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td></tr></table>
+<div class="fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 464" width="100%" style="max-width:1000px" role="img" aria-label="오류 크기별 오류 반복 검출률 (수정 후)" font-family="Pretendard, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif">
+<rect width="1000" height="464" fill="var(--card, #ffffff)"/>
+<line x1="8" y1="18" x2="24" y2="18" stroke="var(--s1, #2a78d6)" stroke-width="3" stroke-linecap="round"/>
+<text x="30" y="22" font-size="12" fill="var(--fg, #1d2321)">잡음 없음</text>
+<line x1="84.0" y1="18" x2="100.0" y2="18" stroke="var(--s2, #eb6834)" stroke-width="3" stroke-linecap="round"/>
+<text x="106.0" y="22" font-size="12" fill="var(--fg, #1d2321)">잡음 σ 0.5 cm</text>
+<text x="4.0" y="48" font-size="13" font-weight="600" fill="var(--fg, #1d2321)">스쿼트 · 가동 범위</text>
+<line x1="40.0" y1="210.0" x2="319.3333333333333" y2="210.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="34.0" y="214.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0%</text>
+<line x1="40.0" y1="172.5" x2="319.3333333333333" y2="172.5" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="34.0" y="176.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">25%</text>
+<line x1="40.0" y1="135.0" x2="319.3333333333333" y2="135.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="34.0" y="139.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">50%</text>
+<line x1="40.0" y1="97.5" x2="319.3333333333333" y2="97.5" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="34.0" y="101.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">75%</text>
+<line x1="40.0" y1="60.0" x2="319.3333333333333" y2="60.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="34.0" y="64.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">100%</text>
+<text x="40.0" y="226" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">90%</text>
+<text x="133.1" y="226" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">80%</text>
+<text x="226.2" y="226" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">70%</text>
+<text x="319.3" y="226" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">60%</text>
+<path d="M40.0,75.0 L133.1,60.0 L226.2,60.0 L319.3,60.0" fill="none" stroke="var(--s2, #eb6834)" stroke-width="2" stroke-linejoin="round"/>
+<g><title>잡음 σ 0.5 cm · 90%: 90%</title><circle cx="40.0" cy="75.0" r="9" fill="transparent"/><circle cx="40.0" cy="75.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 80%: 100%</title><circle cx="133.1" cy="60.0" r="9" fill="transparent"/><circle cx="133.1" cy="60.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 70%: 100%</title><circle cx="226.2" cy="60.0" r="9" fill="transparent"/><circle cx="226.2" cy="60.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 60%: 100%</title><circle cx="319.3" cy="60.0" r="9" fill="transparent"/><circle cx="319.3" cy="60.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<path d="M40.0,67.5 L133.1,60.0 L226.2,60.0 L319.3,60.0" fill="none" stroke="var(--s1, #2a78d6)" stroke-width="2" stroke-linejoin="round"/>
+<g><title>잡음 없음 · 90%: 95%</title><circle cx="40.0" cy="67.5" r="9" fill="transparent"/><circle cx="40.0" cy="67.5" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 80%: 100%</title><circle cx="133.1" cy="60.0" r="9" fill="transparent"/><circle cx="133.1" cy="60.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 70%: 100%</title><circle cx="226.2" cy="60.0" r="9" fill="transparent"/><circle cx="226.2" cy="60.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 60%: 100%</title><circle cx="319.3" cy="60.0" r="9" fill="transparent"/><circle cx="319.3" cy="60.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<text x="337.3333333333333" y="48" font-size="13" font-weight="600" fill="var(--fg, #1d2321)">데드리프트 · 가동 범위</text>
+<line x1="373.3333333333333" y1="210.0" x2="652.6666666666666" y2="210.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="367.3333333333333" y="214.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0%</text>
+<line x1="373.3333333333333" y1="172.5" x2="652.6666666666666" y2="172.5" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="367.3333333333333" y="176.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">25%</text>
+<line x1="373.3333333333333" y1="135.0" x2="652.6666666666666" y2="135.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="367.3333333333333" y="139.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">50%</text>
+<line x1="373.3333333333333" y1="97.5" x2="652.6666666666666" y2="97.5" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="367.3333333333333" y="101.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">75%</text>
+<line x1="373.3333333333333" y1="60.0" x2="652.6666666666666" y2="60.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="367.3333333333333" y="64.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">100%</text>
+<text x="373.3" y="226" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">90%</text>
+<text x="466.4" y="226" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">80%</text>
+<text x="559.6" y="226" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">70%</text>
+<text x="652.7" y="226" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">60%</text>
+<path d="M373.3,78.8 L466.4,60.0 L559.6,60.0 L652.7,60.0" fill="none" stroke="var(--s2, #eb6834)" stroke-width="2" stroke-linejoin="round"/>
+<g><title>잡음 σ 0.5 cm · 90%: 88%</title><circle cx="373.3" cy="78.8" r="9" fill="transparent"/><circle cx="373.3" cy="78.8" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 80%: 100%</title><circle cx="466.4" cy="60.0" r="9" fill="transparent"/><circle cx="466.4" cy="60.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 70%: 100%</title><circle cx="559.6" cy="60.0" r="9" fill="transparent"/><circle cx="559.6" cy="60.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 60%: 100%</title><circle cx="652.7" cy="60.0" r="9" fill="transparent"/><circle cx="652.7" cy="60.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<path d="M373.3,101.2 L466.4,60.0 L559.6,60.0 L652.7,60.0" fill="none" stroke="var(--s1, #2a78d6)" stroke-width="2" stroke-linejoin="round"/>
+<g><title>잡음 없음 · 90%: 72%</title><circle cx="373.3" cy="101.2" r="9" fill="transparent"/><circle cx="373.3" cy="101.2" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 80%: 100%</title><circle cx="466.4" cy="60.0" r="9" fill="transparent"/><circle cx="466.4" cy="60.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 70%: 100%</title><circle cx="559.6" cy="60.0" r="9" fill="transparent"/><circle cx="559.6" cy="60.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 60%: 100%</title><circle cx="652.7" cy="60.0" r="9" fill="transparent"/><circle cx="652.7" cy="60.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<text x="670.6666666666666" y="48" font-size="13" font-weight="600" fill="var(--fg, #1d2321)">벤치프레스 · 가동 범위</text>
+<line x1="706.6666666666666" y1="210.0" x2="986.0" y2="210.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="700.6666666666666" y="214.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0%</text>
+<line x1="706.6666666666666" y1="172.5" x2="986.0" y2="172.5" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="700.6666666666666" y="176.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">25%</text>
+<line x1="706.6666666666666" y1="135.0" x2="986.0" y2="135.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="700.6666666666666" y="139.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">50%</text>
+<line x1="706.6666666666666" y1="97.5" x2="986.0" y2="97.5" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="700.6666666666666" y="101.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">75%</text>
+<line x1="706.6666666666666" y1="60.0" x2="986.0" y2="60.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="700.6666666666666" y="64.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">100%</text>
+<text x="706.7" y="226" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">90%</text>
+<text x="799.8" y="226" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">80%</text>
+<text x="892.9" y="226" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">70%</text>
+<text x="986.0" y="226" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">60%</text>
+<path d="M706.7,82.5 L799.8,60.0 L892.9,60.0 L986.0,71.2" fill="none" stroke="var(--s2, #eb6834)" stroke-width="2" stroke-linejoin="round"/>
+<g><title>잡음 σ 0.5 cm · 90%: 85%</title><circle cx="706.7" cy="82.5" r="9" fill="transparent"/><circle cx="706.7" cy="82.5" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 80%: 100%</title><circle cx="799.8" cy="60.0" r="9" fill="transparent"/><circle cx="799.8" cy="60.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 70%: 100%</title><circle cx="892.9" cy="60.0" r="9" fill="transparent"/><circle cx="892.9" cy="60.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 60%: 92%</title><circle cx="986.0" cy="71.2" r="9" fill="transparent"/><circle cx="986.0" cy="71.2" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<path d="M706.7,86.2 L799.8,60.0 L892.9,60.0 L986.0,60.0" fill="none" stroke="var(--s1, #2a78d6)" stroke-width="2" stroke-linejoin="round"/>
+<g><title>잡음 없음 · 90%: 82%</title><circle cx="706.7" cy="86.2" r="9" fill="transparent"/><circle cx="706.7" cy="86.2" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 80%: 100%</title><circle cx="799.8" cy="60.0" r="9" fill="transparent"/><circle cx="799.8" cy="60.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 70%: 100%</title><circle cx="892.9" cy="60.0" r="9" fill="transparent"/><circle cx="892.9" cy="60.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 60%: 100%</title><circle cx="986.0" cy="60.0" r="9" fill="transparent"/><circle cx="986.0" cy="60.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<text x="4.0" y="258" font-size="13" font-weight="600" fill="var(--fg, #1d2321)">스쿼트 · 상체 숙임</text>
+<line x1="40.0" y1="420.0" x2="319.3333333333333" y2="420.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="34.0" y="424.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0%</text>
+<line x1="40.0" y1="382.5" x2="319.3333333333333" y2="382.5" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="34.0" y="386.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">25%</text>
+<line x1="40.0" y1="345.0" x2="319.3333333333333" y2="345.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="34.0" y="349.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">50%</text>
+<line x1="40.0" y1="307.5" x2="319.3333333333333" y2="307.5" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="34.0" y="311.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">75%</text>
+<line x1="40.0" y1="270.0" x2="319.3333333333333" y2="270.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="34.0" y="274.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">100%</text>
+<text x="40.0" y="436" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">10°</text>
+<text x="179.7" y="436" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">20°</text>
+<text x="319.3" y="436" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">30°</text>
+<path d="M40.0,285.0 L179.7,270.0 L319.3,270.0" fill="none" stroke="var(--s2, #eb6834)" stroke-width="2" stroke-linejoin="round"/>
+<g><title>잡음 σ 0.5 cm · 10°: 90%</title><circle cx="40.0" cy="285.0" r="9" fill="transparent"/><circle cx="40.0" cy="285.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 20°: 100%</title><circle cx="179.7" cy="270.0" r="9" fill="transparent"/><circle cx="179.7" cy="270.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 30°: 100%</title><circle cx="319.3" cy="270.0" r="9" fill="transparent"/><circle cx="319.3" cy="270.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<path d="M40.0,277.5 L179.7,270.0 L319.3,270.0" fill="none" stroke="var(--s1, #2a78d6)" stroke-width="2" stroke-linejoin="round"/>
+<g><title>잡음 없음 · 10°: 95%</title><circle cx="40.0" cy="277.5" r="9" fill="transparent"/><circle cx="40.0" cy="277.5" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 20°: 100%</title><circle cx="179.7" cy="270.0" r="9" fill="transparent"/><circle cx="179.7" cy="270.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 30°: 100%</title><circle cx="319.3" cy="270.0" r="9" fill="transparent"/><circle cx="319.3" cy="270.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<text x="337.3333333333333" y="258" font-size="13" font-weight="600" fill="var(--fg, #1d2321)">데드리프트 · 상체 숙임</text>
+<line x1="373.3333333333333" y1="420.0" x2="652.6666666666666" y2="420.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="367.3333333333333" y="424.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0%</text>
+<line x1="373.3333333333333" y1="382.5" x2="652.6666666666666" y2="382.5" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="367.3333333333333" y="386.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">25%</text>
+<line x1="373.3333333333333" y1="345.0" x2="652.6666666666666" y2="345.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="367.3333333333333" y="349.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">50%</text>
+<line x1="373.3333333333333" y1="307.5" x2="652.6666666666666" y2="307.5" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="367.3333333333333" y="311.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">75%</text>
+<line x1="373.3333333333333" y1="270.0" x2="652.6666666666666" y2="270.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="367.3333333333333" y="274.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">100%</text>
+<text x="373.3" y="436" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">10°</text>
+<text x="513.0" y="436" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">20°</text>
+<text x="652.7" y="436" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">30°</text>
+<path d="M373.3,270.0 L513.0,270.0 L652.7,270.0" fill="none" stroke="var(--s2, #eb6834)" stroke-width="2" stroke-linejoin="round"/>
+<g><title>잡음 σ 0.5 cm · 10°: 100%</title><circle cx="373.3" cy="270.0" r="9" fill="transparent"/><circle cx="373.3" cy="270.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 20°: 100%</title><circle cx="513.0" cy="270.0" r="9" fill="transparent"/><circle cx="513.0" cy="270.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 30°: 100%</title><circle cx="652.7" cy="270.0" r="9" fill="transparent"/><circle cx="652.7" cy="270.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<path d="M373.3,270.0 L513.0,270.0 L652.7,270.0" fill="none" stroke="var(--s1, #2a78d6)" stroke-width="2" stroke-linejoin="round"/>
+<g><title>잡음 없음 · 10°: 100%</title><circle cx="373.3" cy="270.0" r="9" fill="transparent"/><circle cx="373.3" cy="270.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 20°: 100%</title><circle cx="513.0" cy="270.0" r="9" fill="transparent"/><circle cx="513.0" cy="270.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 30°: 100%</title><circle cx="652.7" cy="270.0" r="9" fill="transparent"/><circle cx="652.7" cy="270.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<text x="670.6666666666666" y="258" font-size="13" font-weight="600" fill="var(--fg, #1d2321)">벤치프레스 · 팔(바) 치우침</text>
+<line x1="706.6666666666666" y1="420.0" x2="986.0" y2="420.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="700.6666666666666" y="424.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">0%</text>
+<line x1="706.6666666666666" y1="382.5" x2="986.0" y2="382.5" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="700.6666666666666" y="386.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">25%</text>
+<line x1="706.6666666666666" y1="345.0" x2="986.0" y2="345.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="700.6666666666666" y="349.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">50%</text>
+<line x1="706.6666666666666" y1="307.5" x2="986.0" y2="307.5" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="700.6666666666666" y="311.5" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">75%</text>
+<line x1="706.6666666666666" y1="270.0" x2="986.0" y2="270.0" stroke="var(--line, #dfe3e0)" stroke-width="1"/>
+<text x="700.6666666666666" y="274.0" font-size="10.5" text-anchor="end" fill="var(--muted, #68716d)">100%</text>
+<text x="706.7" y="436" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">10°</text>
+<text x="846.3" y="436" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">20°</text>
+<text x="986.0" y="436" font-size="10.5" text-anchor="middle" fill="var(--muted, #68716d)">30°</text>
+<path d="M706.7,303.8 L846.3,270.0 L986.0,270.0" fill="none" stroke="var(--s2, #eb6834)" stroke-width="2" stroke-linejoin="round"/>
+<g><title>잡음 σ 0.5 cm · 10°: 78%</title><circle cx="706.7" cy="303.8" r="9" fill="transparent"/><circle cx="706.7" cy="303.8" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 20°: 100%</title><circle cx="846.3" cy="270.0" r="9" fill="transparent"/><circle cx="846.3" cy="270.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 σ 0.5 cm · 30°: 100%</title><circle cx="986.0" cy="270.0" r="9" fill="transparent"/><circle cx="986.0" cy="270.0" r="4" fill="var(--s2, #eb6834)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<path d="M706.7,303.8 L846.3,270.0 L986.0,270.0" fill="none" stroke="var(--s1, #2a78d6)" stroke-width="2" stroke-linejoin="round"/>
+<g><title>잡음 없음 · 10°: 78%</title><circle cx="706.7" cy="303.8" r="9" fill="transparent"/><circle cx="706.7" cy="303.8" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 20°: 100%</title><circle cx="846.3" cy="270.0" r="9" fill="transparent"/><circle cx="846.3" cy="270.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+<g><title>잡음 없음 · 30°: 100%</title><circle cx="986.0" cy="270.0" r="9" fill="transparent"/><circle cx="986.0" cy="270.0" r="4" fill="var(--s1, #2a78d6)" stroke="var(--card, #ffffff)" stroke-width="2"/></g>
+</svg><p>그림 4. 수정 후 엔진의 오류 크기별 검출률. 가로축은 왼쪽이 작은 오류다. 서비스가 화면에 보여 주는 최소 각도는 8° 다.</p></div>
+<h3>표 6. 어느 부위를, 몇 도로 보고하는가</h3>
+<table><tr><th rowspan='2'>종목</th><th rowspan='2'>잡음</th><th colspan='2' class='num'>주동 부위 지목 ↑</th><th colspan='2' class='num'>크기 오차 (°) ↓</th></tr><tr><th class='num'>가동 범위</th><th class='num'>주동 부위 오류</th><th class='num'>가동 범위</th><th class='num'>주동 부위 오류</th></tr>
+<tr><td rowspan='2'>스쿼트</td><td>없음</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>2.13 → 2.11</td><td class='num'>0.41 → 0.42</td></tr>
+<tr><td>σ 0.5 cm</td><td class='num'>1.00 → 1.00</td><td class='num'>0.97 → 0.97</td><td class='num'>2.49 → 2.46</td><td class='num'>0.56 → 0.57</td></tr>
+<tr><td rowspan='2'>데드리프트</td><td>없음</td><td class='num'>1.00 → 1.00</td><td class='num'>0.97 → 0.97</td><td class='num'>1.48 → 1.48</td><td class='num'>1.47 → 1.47</td></tr>
+<tr><td>σ 0.5 cm</td><td class='num'>1.00 → 1.00</td><td class='num'>0.96 → 0.96</td><td class='num'>1.44 → 1.46</td><td class='num'>1.50 → 1.50</td></tr>
+<tr><td rowspan='2'>벤치프레스</td><td>없음</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'><b>2.14 → 2.24</b></td><td class='num'>1.82 → 1.84</td></tr>
+<tr><td>σ 0.5 cm</td><td class='num'>0.99 → 0.99</td><td class='num'>0.96 → 0.94</td><td class='num'><b>6.61 → 6.15</b></td><td class='num'><b>2.21 → 2.31</b></td></tr></table>
+<ul>
+  <li><b>주동 부위 지목</b>은 수정 전후 모두 0.94 이상이다. 자세 판정이 붙었다면 부위는 맞게 짚는다.</li>
+  <li><b>크기 오차</b>는 대부분 0.4–2.5° 다. 보고하는 각도는 코치와의 차이이고 정답은 학생 자신의 정상 자세와의 차이라서, 두 사람의 자연 변동만큼은 원래 어긋난다. 벤치프레스 잡음 조건의 가동 범위 오차가 큰 것은 60% 조건 때문이다 (그 조건만 13.0°, 5장 "고치지 못한 것").</li>
+  <li>엔진이 내는 <code>pose.worst</code> 는 주동 뼈를 가리지 않고 가장 큰 두 뼈를 적는다. 상체 숙임에서는 머리 · 팔이 먼저 나온다. 서비스는 뼈 목록에서 주동 뼈를 앞세워 다시 고르므로 화면에는 영향이 없다 (위 지표는 서비스 규칙으로 쟀다).</li>
+</ul>
+<h3>표 7. 수정 전후 통계 (같은 쌍끼리 Wilcoxon, 종목 3개에 Holm 보정)</h3>
+<table><tr><th rowspan="2">종목</th><th colspan="4" class="num">정상 반복 오경보율, 잡음 조건</th><th colspan="4" class="num">오류 반복 검출률, 오류 조건 전체</th></tr>
+<tr><th class='num'>수정 전</th><th class='num'>수정 후</th><th class='num'>p</th><th class='num'>n</th><th class='num'>수정 전</th><th class='num'>수정 후</th><th class='num'>p</th><th class='num'>n</th></tr><tr><td>스쿼트</td><td class='num'>0.21</td><td class='num'>0.05</td><td class='num'>< 0.001</td><td class='num'>160</td><td class='num'>1.00</td><td class='num'>0.98</td><td class='num'>0.596</td><td class='num'>280</td></tr><tr><td>데드리프트</td><td class='num'>0.10</td><td class='num'>0.10</td><td class='num'>1.000</td><td class='num'>160</td><td class='num'>0.97</td><td class='num'>0.97</td><td class='num'>1.000</td><td class='num'>280</td></tr><tr><td>벤치프레스</td><td class='num'>0.70</td><td class='num'>0.30</td><td class='num'>< 0.001</td><td class='num'>160</td><td class='num'>0.88</td><td class='num'>0.94</td><td class='num'>0.109</td><td class='num'>280</td></tr></table>
+
+<h2>4. 코드에서 찾은 문제와 수정</h2>
+<p>모두 <code>engine/pipeline/motion_scoring/motion_scoring/</code> 이다. 엔진 자체 테스트 33개는 수정 후에도 전부 통과한다.</p>
+<table><tr><th style="width:22%">문제 (어느 실험에서 드러났나)</th><th style="width:30%">원인</th><th style="width:26%">수정</th><th>효과 (test, 수정 전 → 후)</th></tr>
+<tr><td><b>① 얕은 반복이 통째로 '누락'된다</b><br>실험 1 벤치프레스 P, 실험 2 가동 범위 60–70%</td>
+    <td>방향 전환은 양쪽 동작의 최고 속도가 둘 다 기준 속도의 0.5배 이상일 때만 인정했다. 벤치프레스는 내리는 속도가 미는 속도의 절반쯤이고, 가동 범위가 줄면 더 느려져 그 문턱에 걸린다 (70%: 0.49–0.51, 60%: 약 0.42)</td>
+    <td><code>step2_checkpoints.turns</code>: 빠른 쪽이 0.5배 이상이면 느린 쪽은 0.3배 이상이면 된다 (<code>Config.wall_ratio = 0.6</code>)</td>
+    <td>실험 1 벤치프레스 얕은 반복의 최저점 누락 15 / 60 → 0 / 60쌍, 구조 F1 <b>0.83 → 1.00</b>.<br>실험 2 벤치프레스 60% 검출률 <b>0.05 → 1.00</b></td></tr>
+<tr><td><b>② '코치에게 없는 정지'가 잘못 나온다</b><br>실험 1 벤치프레스 T, 실험 2 데드리프트 + 잡음</td>
+    <td>정지가 0.35초 이상이면 '정지', 아니면 '방향 전환'으로 클립마다 따로 정한다. 코치 0.3초 · 학생 0.4초면 종류가 갈린다. 코치만 정지인 경우는 길이 비율로 다시 판정했는데, 학생만 정지인 경우는 곧바로 '추가'였다</td>
+    <td><code>step5_segments._hold</code>, <code>_timing</code>: 학생만 정지인 경우도 같은 비율 규칙으로 다시 판정한다. 코치의 감속 구간이 학생 정지의 절반 이상이면 같은 정지로 보고 길이만 비교한다</td>
+    <td>실험 2 데드리프트 잡음 조건의 구조 훼손 74 / 160 → 8 / 160쌍.<br>실험 1 벤치프레스 느린 반복의 '없는 정지' 60 / 60 → 24 / 60쌍</td></tr>
+<tr><td><b>③ 잡음이 있으면 정상 반복에 자세 판정이 붙는다</b><br>실험 2 잡음 조건, 실험 1 의 E0</td>
+    <td>τ 는 코치가 같은 자리에 다시 왔을 때의 자세 차이로 정하는데, 그 <b>중앙값</b> × 1.3 을 썼다. 코치 자신의 반복 절반이 τ 근처이거나 넘는다. 수정 전에는 전체의 100% 에서 τ 가 하한 3.0° 에 붙었다</td>
+    <td><code>pipeline.estimate_tau</code>: 중앙값 대신 최댓값을 쓴다 (<code>Config.tau_pct = 100</code>). 코치 자신의 반복끼리 다른 만큼은 차이로 보지 않는다</td>
+    <td>잡음 조건 오경보율: 스쿼트 <b>0.21 → 0.05</b>, 벤치프레스 <b>0.70 → 0.30</b>, 데드리프트 0.10 → 0.10 (변화 없음).<br>τ 는 잡음 없음 3.0–4.5°, 잡음 있음 3.0–5.9°</td></tr></table>
+<p><b>τ 설정값은 dev 시드로 골랐다.</b> 기준은 "오류 반복 검출률 − 정상 반복 오경보율"이 가장 큰 값 (실험 2, dev 10개, ① ② 는 적용한 상태):</p>
+<table><tr><th>tau_pct</th><th class="num">오류 반복 검출률</th><th class="num">정상 반복 오경보율</th><th class="num">차이</th></tr><tr><td>50 (중앙값, 수정 전)</td><td class='num'>0.983</td><td class='num'>0.148</td><td class='num'>0.835</td></tr><tr><td>90 (90번째 백분위)</td><td class='num'>0.968</td><td class='num'>0.088</td><td class='num'>0.880</td></tr><tr><td>100 (최댓값, 채택)</td><td class='num'>0.929</td><td class='num'>0.047</td><td class='num'>0.882</td></tr></table>
+<p>90 과 100 은 사실상 동점이다. 서비스가 8° 미만의 차이는 화면에 내지 않으므로 오경보가 적은 100 을 택했다. <code>wall_ratio</code> 는 여러 값을 비교하지 않고, 위 속도 측정에서 60% 까지 잡히도록 한 번 정했다.</p>
+
+<h2>5. 수정 전후 종합</h2>
+<h3>표 8. 실험 1 (수정 전 → 수정 후)</h3>
+<table><tr><th>종목</th><th>횟수</th><th>방법</th><th class='num'>반복 판정 정확도 ↑</th><th class='num'>구조 F1 ↑</th><th class='num'>판정 구성 일치율 ↑</th><th class='num'>허위 판정 / 분 ↓</th></tr>
+<tr><td rowspan='4'>스쿼트</td><td rowspan='2'>같음</td><td><span class=m>CP-DTW</span></td><td class='num'>0.99 → 0.99</td><td class='num'>1.00 → 1.00</td><td class='num'>0.88 → 0.88</td><td class='num'>0.56 → 0.56</td></tr>
+<tr><td>DTW 짝짓기</td><td class='num'>0.99 → 0.99</td><td class='num'>1.00 → 1.00</td><td class='num'>0.88 → 0.88</td><td class='num'>0.56 → 0.56</td></tr>
+<tr><td rowspan='2'>다름</td><td><span class=m>CP-DTW</span></td><td class='num'>0.99 → 0.99</td><td class='num'>1.00 → 1.00</td><td class='num'>0.92 → 0.93</td><td class='num'><b>0.39 → 0.33</b></td></tr>
+<tr><td>DTW 짝짓기</td><td class='num'>0.73 → 0.73</td><td class='num'>0.35 → 0.35</td><td class='num'>0.83 → 0.83</td><td class='num'>5.45 → 5.45</td></tr>
+<tr><td rowspan='4'>데드리프트</td><td rowspan='2'>같음</td><td><span class=m>CP-DTW</span></td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>0.21 → 0.21</td></tr>
+<tr><td>DTW 짝짓기</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>0.21 → 0.21</td></tr>
+<tr><td rowspan='2'>다름</td><td><span class=m>CP-DTW</span></td><td class='num'>1.00 → 1.00</td><td class='num'>1.00 → 1.00</td><td class='num'>0.99 → 0.99</td><td class='num'>0.26 → 0.26</td></tr>
+<tr><td>DTW 짝짓기</td><td class='num'>0.69 → 0.69</td><td class='num'>0.26 → 0.26</td><td class='num'>0.82 → 0.82</td><td class='num'>2.85 → 2.85</td></tr>
+<tr><td rowspan='4'>벤치프레스</td><td rowspan='2'>같음</td><td><span class=m>CP-DTW</span></td><td class='num'>0.96 → 0.99</td><td class='num'><b>0.88 → 1.00</b></td><td class='num'><b>0.73 → 0.90</b></td><td class='num'><b>2.26 → 1.72</b></td></tr>
+<tr><td>DTW 짝짓기</td><td class='num'>0.96 → 0.99</td><td class='num'><b>0.88 → 1.00</b></td><td class='num'><b>0.73 → 0.90</b></td><td class='num'><b>2.26 → 1.72</b></td></tr>
+<tr><td rowspan='2'>다름</td><td><span class=m>CP-DTW</span></td><td class='num'>0.98 → 0.99</td><td class='num'>0.97 → 1.00</td><td class='num'><b>0.84 → 0.94</b></td><td class='num'><b>1.91 → 1.57</b></td></tr>
+<tr><td>DTW 짝짓기</td><td class='num'>0.66 → 0.66</td><td class='num'>0.23 → 0.22</td><td class='num'>0.77 → 0.78</td><td class='num'><b>5.84 → 5.91</b></td></tr></table>
+<h3>좋아진 것</h3>
+<ul>
+  <li>벤치프레스에서 얕은 반복이 '누락'으로 나오던 문제가 없어졌다 (15 / 60 → 0 / 60쌍). 그 결과 C7+P 에서 CP-DTW 가 얕은 반복을 '추가'로 돌린 경우도 6 / 60 → 0 / 60쌍이 됐다.</li>
+  <li>잡음이 있을 때 정상 반복 오경보율이 내려갔다 (표 4, 표 7).</li>
+  <li>정지 길이가 0.35초 근처일 때 구조 판정이 흔들리던 문제가 줄었다 (데드리프트 잡음 조건 74 / 160 → 8 / 160쌍).</li>
+</ul>
+<h3>나빠진 것</h3>
+<ul>
+  <li><b>작은 오류의 검출률.</b> τ 가 커져서 10° 오류는 0.97 → 0.90, 가동 범위 90% 는 0.91 → 0.85 이 됐다 (표 5). 20° 이상 · 80% 이하는 내려가지 않았다.</li>
+  <li><b>벤치프레스 느린 반복의 정지.</b> '없는 정지'는 줄었지만 (60 / 60 → 24 / 60쌍), 같은 정지로 인정된 경우에는 "정지가 길다(느림)"는 판정이 붙는다. 반복 전체가 느리므로 틀린 말은 아니지만, 정답은 그 정지를 판정 대상으로 두지 않아서 허위 빠르기 판정으로 집계된다 (허위 빠르기 판정이 있는 클립 0 / 60 → 36 / 60쌍).</li>
+</ul>
+<h3>고치지 못한 것</h3>
+<ul>
+  <li><b>벤치프레스 가동 범위 60% + 잡음.</b> 얕은 반복의 내리는 속도(기준의 0.2–0.3배)가 "정지" 문턱 근처라서, 잡음이 있으면 내리는 구간 일부가 긴 정지로 잡힌다. 구조 훼손 20 / 20 → 19 / 20쌍.</li>
+  <li><b>잡음 조건의 오경보는 0 이 아니다.</b> 벤치프레스는 0.30 이 남는다. 팔 뼈가 짧아 같은 좌표 잡음이 더 큰 각도 잡음이 된다. 데드리프트는 0.10 → 0.10 로 그대로다: 코치의 반복끼리 차이가 작아 τ 가 수정 후에도 하한 근처(3.09°)에 머문다. 수정 후에도 전체의 65% 에서 τ 는 하한 3.0° 다.</li>
+  <li><b>구간 단위 자세 검출률은 1 이 아니다.</b> 오류가 있는 반복 안에서도 락아웃 근처 구간은 차이가 작아 판정이 붙지 않는다 (표 2 의 자세 차이 검출률). 반복 단위로는 찾는다.</li>
+</ul>
+
+<h2>6. 지표 정의</h2>
+<table><tr><th style="width:9%">실험</th><th style="width:19%">지표</th><th>정의</th></tr>
+<tr><td rowspan="7">1</td><td>반복 판정 정확도</td><td>반복마다 붙은 판정(일치 · 누락 · 추가 · 느림 · 자세 다름)이 정답과 같은 비율. 분모는 학생 반복 수 + 코치 반복 수. 순서 약속 기준</td></tr>
+<tr><td>구조 F1</td><td>누락 · 추가된 반복을 맞혔는가 (구간이 겹치면 맞음). 순서 약속 기준</td></tr>
+<tr><td>정렬 정확도</td><td>학생 프레임의 대응 코치 프레임이 정답과 0.1초 이내인 비율. 순서 약속 기준</td></tr>
+<tr><td>허위 판정 / 분</td><td>정답에 없는 구조 · 빠르기 · 자세 판정의 수를 학생 영상 길이(분)로 나눈 값</td></tr>
+<tr><td>판정 구성 일치율</td><td>누락 · 추가 · 느림 · 자세 다름 판정의 <b>개수</b>가 정답과 모두 같은 클립의 비율. 어느 반복인지는 묻지 않는다</td></tr>
+<tr><td>위상 정렬</td><td>움직이는 프레임이 코치의 <b>아무 반복이든</b> 같은 동작 지점(0.1초 이내)에 맞춰진 비율</td></tr>
+<tr><td>'추가'로 돌린 비율</td><td>차이를 넣은 반복(2번째)이 '추가'로 판정된 클립의 비율</td></tr>
+<tr><td rowspan="5">2</td><td>오류 반복 검출률</td><td>오류를 넣은 반복 중, 자세 판정이 붙은 구간이 그 반복과 0.1초 이상 겹치는 비율</td></tr>
+<tr><td>정상 반복 오경보율</td><td>오류를 넣지 않은 반복 중, 같은 기준으로 자세 판정이 붙은 비율</td></tr>
+<tr><td>주동 부위 지목</td><td>자세 판정이 맞게 붙은 구간에서, 서비스가 첫 번째로 보여 주는 뼈(주동 뼈 우선 · 각도 큰 순서)가 오류가 실제로 바꾼 주동 뼈인 비율 (정답 변화가 가장 큰 주동 뼈의 절반 이상 바뀐 뼈)</td></tr>
+<tr><td>크기 오차</td><td>오류가 가장 크게 바꾼 주동 뼈에 대해, 보고한 각도와 정답 각도(구간 안에서 0.1초 이상 유지된 최댓값)의 평균 절대 차이</td></tr>
+<tr><td>구조 훼손율</td><td>자세만 바꿨는데 누락 · 추가 판정이 하나라도 나온 클립의 비율</td></tr></table>
+
+<h2>7. 계획 대비 바뀐 것과 해석의 범위</h2>
+<ul>
+  <li><b>실험 1 의 순서 무관 지표 3개</b>는 처음 test 결과를 본 뒤에 추가했다. 사전에 정한 지표가 아니다.</li>
+  <li><b>실험 2 의 주동 부위 지목 · 크기 오차 정의</b>는 시드 2개의 시험 실행을 본 뒤 고쳤다. 처음 정의는 좌우 대칭 오류에서 동점이 나왔고, 최댓값과 평균을 비교하고 있었다. 주동 부위 오류도 처음에는 락아웃 자세까지 바꿔서 옆 반복의 정지를 건드렸기에, 내려가면서 커지고 올라오면서 사라지도록 바꿨다.</li>
+  <li><b>DTW 짝짓기 의 허용 오차</b>는 dev 에서 종목별로 고른다 (동점이면 가운데 값). test 결론은 값에 따라 달라지지 않는다:</li>
+</ul>
+<table><tr><th>종목</th><th>dev 에서 고른 값</th><th class='num'>0.1 s</th><th class='num'>0.2 s</th><th class='num'>0.3 s</th><th class='num'>0.5 s</th><th class='num'>0.8 s</th></tr>
+<tr><td>스쿼트</td><td>0.3 s</td><td class='num'>0.73</td><td class='num'>0.73</td><td class='num'>0.73</td><td class='num'>0.73</td><td class='num'>0.73</td></tr>
+<tr><td>데드리프트</td><td>0.8 s</td><td class='num'>0.52</td><td class='num'>0.61</td><td class='num'>0.67</td><td class='num'>0.69</td><td class='num'>0.69</td></tr>
+<tr><td>벤치프레스</td><td>0.5 s</td><td class='num'>0.53</td><td class='num'>0.65</td><td class='num'>0.66</td><td class='num'>0.66</td><td class='num'>0.66</td></tr></table>
+<ul>
+  <li><b>순서 약속은 서비스 요구이지 물리적 사실이 아니다.</b> 처음 · 중간에서 빠진 반복은 다루지 않았고, 그 경우에는 CP-DTW 도 위치를 맞히지 못한다 (11월 표지 실험, <code>archive/code_v1_2026-11-20.zip</code> 의 <code>feedback.md</code> 1번).</li>
+  <li><b>합성 데이터</b> — Remy 한 캐릭터. 잡음은 프레임마다 독립인 가우시안 한 단계뿐이다. 실제 관절 추정 오차(프레임 간 상관, 가림, 좌우 뒤바뀜)는 넣지 않았다.</li>
+  <li><b>수정은 dev 시드를 보고 정했고 test 는 전후 한 번씩만 돌렸다.</b> 다만 문제 ① 은 수정 전 실험 1 의 test 결과에서 처음 알았다. 수정 방법과 설정값은 dev 로 정했다.</li>
+  <li><b>실제 영상으로는 확인하지 않았다.</b> 세 수정이 실제 영상에서 체크포인트를 더 만들거나 판정을 줄이는지는 엔진 테스트 33개로만 확인했다. 백엔드 테스트는 이 환경에 서버용 가상환경이 없어 돌리지 못했다.</li>
+</ul>
+
+<h2>검증 보완 실험 B1–B7 (최종 엔진)</h2>
+<ul><li>날짜: 2026-12-14. <code>feedback.md</code> 의 B1–B6 과, 결과보고서의 11월 수치를 다시 잰 B7 이다.</li><li>실험마다 발견한 엔진 결함 6건을 고친 뒤, 모든 트랙을 최종 엔진(수정 1–6)으로 다시 돌린 값이다 (<code>results/FINAL/</code>). B6 은 수정 6 뒤에 돌렸으므로 그 결과(<code>results/B6/</code>)를 그대로 쓴다.</li><li>실험별 경위, 원인 분석, 수정 전후는 <code>logs/B1.md</code>–<code>logs/B7.md</code> 에 있다. 이 장은 최종 값과 결론만 모은다.</li><li>고르는 것은 dev 시드(0–9), 보고는 test 시드(10–29) 20개다. 별도 표시가 없으면 test 값이다.</li><li>방법: ① 프레임 전체 DTW (선행 기술 방식, 모든 프레임 쌍을 그대로 비교) · ② DTW 짝짓기 · ③ CP-DTW − 방문 순번 · ④ CP-DTW. 정답 경로(O)와 Drop-DTW만(A)은 참고용이다. 각 방법이 무엇을 공유하는지는 바로 아래 절.</li></ul>
+<h3>방법 사다리를 읽는 법 (2026-12-15)</h3>
+<p>외부 기준선은 ① 하나다. ②–④ 는 CP-DTW 를 한 단계씩 떼어 낸 <b>구성 요소 분해</b>이지, 독립된 경쟁 방법이 아니다.</p>
+<table><tr><th>단계</th><th>① 프레임 전체 DTW</th><th>② DTW 짝짓기</th><th>③ CP-DTW − 방문 순번</th><th>④ CP-DTW</th></tr>
+<tr><td>체크포인트 검출</td><td>없음</td><td>엔진</td><td>엔진</td><td>엔진</td></tr>
+<tr><td>체크포인트 짝짓기</td><td>없음 (프레임 경로가 곧 판정)</td><td>프레임 DTW 경로가 보낸 자리 ± 허용 오차</td><td>체크포인트 순서 정렬</td><td>체크포인트 순서 정렬 + 방문 순번</td></tr>
+<tr><td>구간 · 빠르기 · 정지 판정</td><td>경로 위 프레임 쌍</td><td>엔진</td><td>엔진</td><td>엔진</td></tr>
+<tr><td>자세 비교 쌍</td><td>경로 위 프레임 쌍</td><td>엔진 (구간 안 진행률, 경로 안 씀)</td><td>엔진</td><td>엔진</td></tr>
+<tr><td>허용치 자동 추정 · 뼈 가중치 · 수정 1–6</td><td>허용치 · 가중치만</td><td>있음</td><td>있음</td><td>있음</td></tr>
+</table>
+<ul><li>그래서 비교마다 재는 것이 다르다.<ul><li>① → ②: <b>체크포인트 판정</b>의 효과. 외부 기준선에 대한 개선은 이 단계에서 나온다 (정지 누락 0 / 120 → 119 / 120, 횟수가 다를 때 허위 자세 · 빠르기 7.2 → 0.07 개/클립).</li><li>② → ④: <b>체크포인트 짝짓기 방법</b>만의 효과. 횟수가 같으면 짝짓기가 자명해 구조상 같은 값이 나온다 (빠르기 · 자세 · 반복 판정 모두). 횟수가 다를 때의 차이는 순서 약속 기준이다.</li></ul></li><li>② 의 이름은 B1–B5 일지에서 "일반 DTW"였다. 실제 일반 DTW 서비스라면 갖지 않을 엔진의 판정부를 모두 받았으므로, 그 이름으로 부르면 ② 의 좋은 값(정지 누락 검출 등)이 'DTW 의 성적'으로 읽힌다.</li><li>② 가 횟수가 다를 때 지는 것은 허용 오차 탓이 아니다. 허용 오차별 반복 판정(test, 횟수 다름)은 0.1 s 0.59, 0.3 s 0.69, 0.5 s 0.69, 0.8 s 0.69 로 0.5 s 부터 그대로다. 건너뛰기가 없는 DTW 가 남는 반복을 옆 반복에 늘려 붙여, 코치 체크포인트를 엉뚱한 학생 반복으로 보내기 때문이다.</li><li><b>A (Drop-DTW만)는 시험되지 않았다.</b> 모든 값이 ② 와 같다 (반복 판정 0.993 / 0.694, 허용 오차별 값도 같음). 스쿼트 C7 · C3, 벤치 C7 test 시드 10 을 다시 돌려 보니 건너뛴 프레임이 0 이었다. 건너뛰기 벌점 κτ (43–58)가 커서, 남는 반복을 늘려 붙이는 쪽(스쿼트 C7 에서 학생 프레임 166개)이 늘 쌌다. 따라서 "Drop-DTW 로도 횟수 차이를 못 잡는다"는 결론은 낼 수 없다. 벌점을 A 에 맞게 고른 시험은 하지 않았다.</li><li><b>O (정답 경로)는 ④ 와 모든 값이 같다</b> (반복 판정 0.993 / 0.996, 얕은 반복 비교 1.00). 자세 비교가 프레임 경로를 쓰지 않으므로(잘린 구간만 예외), 이번 실험에서 ④ 의 프레임 정렬(앵커 사이 Drop-DTW)은 판정에 드러나지 않았다. CP-DTW 의 효과는 체크포인트 정렬과 구간 판정에서 나온다.</li></ul>
+<h3>한눈에</h3>
+<ol><li><b>횟수가 같으면 네 방법의 반복 판정이 같다</b> (0.99–1.00, B1).<ul><li>횟수가 다르면 ① 0.53 → ② 0.69 → ③ 0.74 → ④ 1.00 으로 단계마다 오른다 (각 p &lt; 0.001).</li><li>① → ② 는 체크포인트 판정, ② → ④ 는 체크포인트 짝짓기 방법의 효과다 (위 절).</li><li>가장 큰 단계는 방문 순번(③ → ④)이다. 다만 이 값은 "반복은 앞에서부터 순서대로 짝짓고, 남는 반복은 끝에서 누락 · 추가"라는 정답 약속 기준이다.</li></ul></li><li><b>하강과 상승의 뒤바뀜은 한 번 안에서는 일어나지 않는다</b> (B2: 8조건 × 4방법 모두 0.000).<ul><li>횟수가 다를 때 한쪽에만 있는 반복이 다른 반복에 흡수되면서 정렬 경로에 0.14 정도 생긴다 (B1).</li><li>그 쌍을 판정에 쓰는 것은 ① 뿐이다.</li></ul></li><li><b>잡음 0.5 cm 까지는 결론이 그대로다</b> (B3, 반복 판정 0.96).<ul><li>1.0 cm 에서는 같은 횟수 비교에서 CP-DTW (0.77, 저역 0.62)가 ① (0.92 / 0.84)에 뒤진다.</li><li>횟수가 다를 때는 CP-DTW 가 여전히 가장 높다 (0.78 / 0.65).</li></ul></li><li><b>판정 종류 (B4).</b><ul><li>정지 누락은 체크포인트를 쓰는 방법(②–④)이 19–20 / 20 으로 잡는다. ① 은 0 이다.</li><li>대체는 6칸 중 3칸에서 '대체', 나머지는 '자세 다름'이다. 대체로 판정되는 것은 움직이는 관절 · 방향이 다른 대체 동작이다.</li></ul></li><li><b>빠르기 (B5).</b><ul><li>한 반복 × 1.4 이상 · × 0.6 이하는 0.95–1.00 으로 검출한다. 판정 경계 바로 안쪽(× 1.2, × 0.8)에서는 0.17–0.87 이다.</li><li>학생 전체가 1.3배 느리면 템포를 1.31–1.33 으로 잡고 허위 빠르기는 0 이다.</li><li>느림과 얕음이 겹쳐도, 얕은 반복이 처음 · 끝이어도 검출은 1.00 이다.</li></ul></li><li><b>문턱 6개를 ±30% 바꿔도 반복 판정 정확도는 0.969–0.977 이다</b> (B6, dev). 가장 민감한 것은 정지 속도 문턱 <code>v_low</code> 다.</li><li><b>자세 (B7).</b><ul><li>상체 숙임은 10.0°, 무릎 모임은 9.1° 에서 90% 를 검출한다. 원인 부위 적중 1.00, 각도 오차 0.4–2.4° 다.</li><li>오류 없는 구간의 0.6% 에 지적이 붙는다.</li><li>허용치 자동 추정과 주요 뼈 가중치는 둘 다 민감도를 높인다.</li></ul></li></ol>
+<h3>엔진 수정 6건</h3>
+<p>모두 <code>Config</code> 의 스위치(기본 True)로 끌 수 있다 (수정 3 의 겹친 구간 분리 · 템포 가드는 예외). 엔진 테스트는 매 수정 뒤 33/33 이다.</p>
+<table><tr><th>#</th><th>발견한 실험</th><th>증상</th><th>수정</th><th>대표 전후 (test, CP-DTW)</th></tr>
+<tr><td class="num">1</td><td>B1</td><td>느린 반복의 벤치 바닥이 '추가 정지'</td><td>학생만 멈춘 정지를 다시 판정할 때 국소 템포도 본다 (<code>hold_local_tempo</code>)</td><td>벤치 허위 누락 · 추가 0.13 → 0.00</td></tr>
+<tr><td class="num">2</td><td>B2</td><td>하강 도중의 정지가 그 앞 하강까지 '추가'로 가져감</td><td>동작 가운데 정지는 정지만 추가 · 누락으로 자른다 (<code>inner_stops</code>)</td><td>K40 반복 판정 0.96 → 0.99, 허위 빠르기 0.30 → 0.03</td></tr>
+<tr><td class="num">3</td><td>B3</td><td>저역 잡음에서 쉬는 자세 · 정지가 사라지고 120쌍이 오류로 멈춤</td><td>가만히 있는 구간의 흔들림으로도 잡음을 잰다 (<code>still_noise</code>), 겹친 구간 분리, 템포 가드</td><td>스쿼트 저역 1.0 cm 반복 판정 0.60 → 0.84 (데드리프트 · 벤치는 교환, B3 일지)</td></tr>
+<tr><td class="num">4</td><td>B3</td><td>동작 시간의 10 · 90% 지점을 잡음 큰 가벼운 뼈가 정함</td><td>경로 길이를 뼈 가중치로 잰다 (<code>arc_weighted</code>)</td><td>벤치 독립 0.5 cm 반복 판정 0.84 → 0.95, 데드리프트 1.0 cm 허위 빠르기 2.61 → 1.34</td></tr>
+<tr><td class="num">5</td><td>B4</td><td>둘 다 멈춘 정지의 길이 차가 '느림'으로만 나옴</td><td>정지 길이 비로 누락 · 추가를 다시 판정한다 (<code>hold_pause_ratio</code>)</td><td>데드리프트 코치 정지 누락 0 → 19–20 / 20, 바닥 정지 추가 0 → 0.95–1.00</td></tr>
+<tr><td class="num">6</td><td>B5</td><td>느리고 얕은 반복의 바닥 반환점을 버림</td><td>몸이 멈춘 골짜기는 양쪽 동작이 느려도 반환점으로 본다 (<code>stop_walls</code>)</td><td>스쿼트 TP 반복 판정 0.76 → 0.95, 자세 · 빠르기 검출 0.05 / 0.23 → 1.00</td></tr>
+</table>
+<ul><li>수정 4 는 결과보고서 [Table 19] (특허 제1 실시예)의 값을 조금 바꾼다: 상대 비율 1.41 → 1.42, 전체 템포 0.994 → 0.999, 몸통 차이 9.0–10.1° → 9.1–10.1° (앞쪽 7.6–8.6° → 7.8–8.6°). 네 판정은 같다.</li></ul>
+<h3>B1 방법 사다리 (실험 1, 810쌍)</h3>
+<ul><li>같은 횟수(E0 · T · P)에서는 네 단계가 같다 (p ≥ 0.6).<ul><li>① 은 허위 자세 판정이 0 으로 가장 조용하다. ②–④ 의 0.10–0.17 개/클립은 정답 경로를 써도 같으므로, 정렬이 아니라 자세 판정 문턱에서 나온다 (B7 참고).</li></ul></li><li>다른 횟수(C3 · C7 과 그 겹침)에서 ① 은 누락 · 추가를 낼 수 없다. 빠진 반복을 옆 구간이 떠안아 허위 자세 3.3–4.0 개/클립, 허위 빠르기 2.7–4.4 개/클립을 낸다.</li><li>② · ③ 은 누락 · 추가를 내지만 어느 반복인지를 틀린다 (구조 F1 0.22–0.37).</li><li>④ 는 1.00 이다. 다만 모든 반복이 같은 꼴이어서 어느 반복이 빠졌는지는 자료로 정할 수 없고, 정답은 "순서대로 짝짓고 남는 반복이 끝"이라는 약속이다.</li></ul>
+<h4>표 B1-1. 방법 사다리 (종목 × 횟수, test 20시드 평균)</h4>
+<table><tr><th>종목</th><th>횟수</th><th>방법</th><th>반복 판정 정확도</th><th>판정 구성 일치율</th><th>구조 F1</th><th>허위 자세 판정 (개/클립)</th><th>허위 누락·추가 (개/클립)</th><th>허위 빠르기 (개/클립)</th></tr>
+<tr><td>스쿼트</td><td>같음</td><td>① 프레임 전체 DTW</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>스쿼트</td><td>같음</td><td>② DTW 짝짓기</td><td class="num">0.99</td><td class="num">0.90</td><td class="num">1.00</td><td class="num">0.10</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>스쿼트</td><td>같음</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.99</td><td class="num">0.90</td><td class="num">1.00</td><td class="num">0.10</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>스쿼트</td><td>같음</td><td>④ CP-DTW</td><td class="num">0.99</td><td class="num">0.90</td><td class="num">1.00</td><td class="num">0.10</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>스쿼트</td><td>다름</td><td>① 프레임 전체 DTW</td><td class="num">0.54</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">3.86</td><td class="num">0.00</td><td class="num">2.73</td></tr>
+<tr><td>스쿼트</td><td>다름</td><td>② DTW 짝짓기</td><td class="num">0.73</td><td class="num">0.83</td><td class="num">0.35</td><td class="num">0.12</td><td class="num">0.97</td><td class="num">0.00</td></tr>
+<tr><td>스쿼트</td><td>다름</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.74</td><td class="num">0.81</td><td class="num">0.37</td><td class="num">0.03</td><td class="num">0.93</td><td class="num">0.00</td></tr>
+<tr><td>스쿼트</td><td>다름</td><td>④ CP-DTW</td><td class="num">0.99</td><td class="num">0.94</td><td class="num">1.00</td><td class="num">0.06</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>데드리프트</td><td>같음</td><td>① 프레임 전체 DTW</td><td class="num">0.99</td><td class="num">0.95</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.28</td></tr>
+<tr><td>데드리프트</td><td>같음</td><td>② DTW 짝짓기</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>데드리프트</td><td>같음</td><td>③ CP-DTW − 방문 순번</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>데드리프트</td><td>같음</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>데드리프트</td><td>다름</td><td>① 프레임 전체 DTW</td><td class="num">0.53</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">4.00</td><td class="num">0.00</td><td class="num">4.37</td></tr>
+<tr><td>데드리프트</td><td>다름</td><td>② DTW 짝짓기</td><td class="num">0.69</td><td class="num">0.82</td><td class="num">0.26</td><td class="num">0.00</td><td class="num">0.77</td><td class="num">0.02</td></tr>
+<tr><td>데드리프트</td><td>다름</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.74</td><td class="num">0.79</td><td class="num">0.37</td><td class="num">0.00</td><td class="num">0.89</td><td class="num">0.02</td></tr>
+<tr><td>데드리프트</td><td>다름</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">0.99</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.01</td></tr>
+<tr><td>벤치프레스</td><td>같음</td><td>① 프레임 전체 DTW</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>벤치프레스</td><td>같음</td><td>② DTW 짝짓기</td><td class="num">0.99</td><td class="num">0.90</td><td class="num">1.00</td><td class="num">0.17</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>벤치프레스</td><td>같음</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.99</td><td class="num">0.90</td><td class="num">1.00</td><td class="num">0.17</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>벤치프레스</td><td>같음</td><td>④ CP-DTW</td><td class="num">0.99</td><td class="num">0.90</td><td class="num">1.00</td><td class="num">0.17</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>벤치프레스</td><td>다름</td><td>① 프레임 전체 DTW</td><td class="num">0.53</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">3.26</td><td class="num">0.00</td><td class="num">3.31</td></tr>
+<tr><td>벤치프레스</td><td>다름</td><td>② DTW 짝짓기</td><td class="num">0.66</td><td class="num">0.78</td><td class="num">0.22</td><td class="num">0.07</td><td class="num">1.10</td><td class="num">0.00</td></tr>
+<tr><td>벤치프레스</td><td>다름</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.74</td><td class="num">0.67</td><td class="num">0.36</td><td class="num">0.03</td><td class="num">1.03</td><td class="num">0.00</td></tr>
+<tr><td>벤치프레스</td><td>다름</td><td>④ CP-DTW</td><td class="num">0.99</td><td class="num">0.94</td><td class="num">1.00</td><td class="num">0.10</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+</table>
+<h4>표 B1-2. 조건별 (3종목 평균). 앞 4칸 반복 판정 정확도, 뒤 4칸 허위 자세 판정</h4>
+<table><tr><th>조건</th><th>① 프레임 전체 DTW</th><th>② DTW 짝짓기</th><th>③ CP-DTW − 방문 순번</th><th>④ CP-DTW</th><th>① 프레임 전체 DTW</th><th>② DTW 짝짓기</th><th>③ CP-DTW − 방문 순번</th><th>④ CP-DTW</th></tr>
+<tr><td>E0</td><td class="num">1.00</td><td class="num">0.99</td><td class="num">0.99</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.10</td><td class="num">0.10</td><td class="num">0.10</td></tr>
+<tr><td>T</td><td class="num">1.00</td><td class="num">0.99</td><td class="num">0.99</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.10</td><td class="num">0.10</td><td class="num">0.10</td></tr>
+<tr><td>P</td><td class="num">1.00</td><td class="num">0.99</td><td class="num">0.99</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.07</td><td class="num">0.07</td><td class="num">0.07</td></tr>
+<tr><td>C3</td><td class="num">0.42</td><td class="num">0.65</td><td class="num">0.71</td><td class="num">1.00</td><td class="num">8.23</td><td class="num">0.03</td><td class="num">0.00</td><td class="num">0.03</td></tr>
+<tr><td>C3+T</td><td class="num">0.50</td><td class="num">0.64</td><td class="num">0.71</td><td class="num">1.00</td><td class="num">8.23</td><td class="num">0.07</td><td class="num">0.00</td><td class="num">0.02</td></tr>
+<tr><td>C3+P</td><td class="num">0.42</td><td class="num">0.61</td><td class="num">0.74</td><td class="num">1.00</td><td class="num">1.55</td><td class="num">0.02</td><td class="num">0.02</td><td class="num">0.00</td></tr>
+<tr><td>C7</td><td class="num">0.62</td><td class="num">0.75</td><td class="num">0.80</td><td class="num">0.99</td><td class="num">1.68</td><td class="num">0.08</td><td class="num">0.02</td><td class="num">0.10</td></tr>
+<tr><td>C7+T</td><td class="num">0.65</td><td class="num">0.79</td><td class="num">0.77</td><td class="num">0.99</td><td class="num">1.75</td><td class="num">0.05</td><td class="num">0.03</td><td class="num">0.10</td></tr>
+<tr><td>C7+P</td><td class="num">0.58</td><td class="num">0.72</td><td class="num">0.72</td><td class="num">1.00</td><td class="num">0.78</td><td class="num">0.13</td><td class="num">0.05</td><td class="num">0.07</td></tr>
+</table>
+<h4>표 B1-3. 한 단계씩 올라갈 때 반복 판정 정확도 (같은 쌍끼리 Wilcoxon, 단계 3개에 Holm)</h4>
+<table><tr><th>횟수</th><th>① 프레임 전체 DTW → ② DTW 짝짓기</th><th>② DTW 짝짓기 → ③ CP-DTW − 방문 순번</th><th>③ CP-DTW − 방문 순번 → ④ CP-DTW</th></tr>
+<tr><td>같음</td><td>1.00 → 0.99 (p 0.649)</td><td>0.99 → 0.99 (p 1.000)</td><td>0.99 → 0.99 (p 1.000)</td></tr>
+<tr><td>다름</td><td>0.53 → 0.69 (p &lt; 0.001)</td><td>0.69 → 0.74 (p &lt; 0.001)</td><td>0.74 → 1.00 (p &lt; 0.001)</td></tr>
+</table>
+<h4>표 B1-4. 위상 역전률 (하강 · 상승 가운데 80% 프레임끼리, 3종목 쌍을 모아 낸 비율) · 회차 나뉨률</h4>
+<table><tr><th>횟수</th><th>방법</th><th>역전: 정렬 경로 전체</th><th>역전: '일치' 구간 안의 경로</th><th>역전: 자세 비교에 쓴 쌍</th><th>나뉨: 정렬 경로</th><th>나뉨: 자세 비교에 쓴 쌍</th></tr>
+<tr><td>같음</td><td>① 프레임 전체 DTW</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>같음</td><td>② DTW 짝짓기</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>같음</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>같음</td><td>④ CP-DTW</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>다름</td><td>① 프레임 전체 DTW</td><td class="num">0.137</td><td class="num">0.137</td><td class="num">0.137</td><td class="num">0.14</td><td class="num">0.24</td></tr>
+<tr><td>다름</td><td>② DTW 짝짓기</td><td class="num">0.137</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.14</td><td class="num">0.01</td></tr>
+<tr><td>다름</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.137</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.14</td><td class="num">0.01</td></tr>
+<tr><td>다름</td><td>④ CP-DTW</td><td class="num">0.149</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.13</td><td class="num">0.00</td></tr>
+</table>
+<h4>D1 허용 오차 (dev 에서 고름)</h4>
+<p>스쿼트 0.3 s, 데드리프트 0.8 s, 벤치프레스 0.5 s</p>
+<h3>B2 한 번 안의 위상 역전 (8조건, 720쌍)</h3>
+<ul><li>얕은 반복 30 · 50 · 70%, 하강 중 멈칫 0.15 · 0.25 · 0.4 s, 바닥 정지 0.5 · 1.0 s 에서 위상 역전률 · 회차 나뉨률은 네 방법 모두 0 이다. 역전은 횟수가 다를 때만 생긴다 (B1 표 B1-4).</li><li>CP-DTW 의 판정: 얕은 반복은 '자세 다름' + '빠름'(같은 빠르기로 덜 내려가 시간이 짧다), 0.4 s 멈칫은 벤치에서 '추가 정지', 스쿼트 · 데드리프트에서 '느림'(필터로 퍼져 정지 길이 0.35 s 에 못 미침), 바닥 정지는 세 종목 모두 '추가 정지'(데드리프트는 수정 5 뒤 0.95–1.00).</li><li>0.15 · 0.25 s 멈칫은 정지가 아니고, 1.25 경계 근처에서 '느림'이 갈린다 (정답은 위상 전체 시간, 엔진은 10–90% 시간으로 잰다).</li></ul>
+<h4>표 B2-1. 한 번 안의 위상 역전 (3종목 쌍을 모아 낸 비율). 앞 4칸 정렬 경로, 가운데 4칸 자세 비교에 쓴 쌍, 뒤 4칸 회차 나뉨률(자세 비교 쌍)</h4>
+<table><tr><th>조건</th><th>① 프레임 전체 DTW</th><th>② DTW 짝짓기</th><th>③ CP-DTW − 방문 순번</th><th>④ CP-DTW</th><th>① 프레임 전체 DTW</th><th>② DTW 짝짓기</th><th>③ CP-DTW − 방문 순번</th><th>④ CP-DTW</th><th>① 프레임 전체 DTW</th><th>② DTW 짝짓기</th><th>③ CP-DTW − 방문 순번</th><th>④ CP-DTW</th></tr>
+<tr><td>얕은 반복 30%</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>얕은 반복 50%</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>얕은 반복 70%</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>멈칫 0.15 s</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>멈칫 0.25 s</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>멈칫 0.4 s</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>바닥 정지 0.5 s</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>바닥 정지 1.0 s</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+</table>
+<h4>표 B2-2. CP-DTW 가 바꾼 반복(2번째)을 뭐라고 했나, 나머지 반복은 맞았나 (test 20시드)</h4>
+<table><tr><th>조건</th><th>종목</th><th>2번째 반복의 판정 (클립 비율)</th><th>나머지 반복 판정 정확도</th><th>나머지의 허위 판정 (개/클립)</th><th>허위 빠르기 (전체)</th><th>허위 자세 (전체)</th></tr>
+<tr><td>얕은 반복 30%</td><td>스쿼트</td><td>자세 다름 1.00, 빠름 1.00, 누락·추가 0.00</td><td class="num">0.97</td><td class="num">0.30</td><td class="num">0.45</td><td class="num">2.30</td></tr>
+<tr><td>얕은 반복 30%</td><td>데드리프트</td><td>자세 다름 1.00, 빠름 1.00, 누락·추가 1.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">2.00</td></tr>
+<tr><td>얕은 반복 30%</td><td>벤치프레스</td><td>자세 다름 1.00, 빠름 1.00, 누락·추가 0.00</td><td class="num">0.98</td><td class="num">0.20</td><td class="num">0.00</td><td class="num">2.20</td></tr>
+<tr><td>얕은 반복 50%</td><td>스쿼트</td><td>자세 다름 1.00, 빠름 1.00, 누락·추가 0.00</td><td class="num">0.99</td><td class="num">0.15</td><td class="num">0.45</td><td class="num">2.15</td></tr>
+<tr><td>얕은 반복 50%</td><td>데드리프트</td><td>자세 다름 1.00, 빠름 1.00, 누락·추가 1.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.05</td><td class="num">2.00</td></tr>
+<tr><td>얕은 반복 50%</td><td>벤치프레스</td><td>자세 다름 1.00, 빠름 1.00, 누락·추가 0.00</td><td class="num">0.98</td><td class="num">0.15</td><td class="num">0.00</td><td class="num">2.15</td></tr>
+<tr><td>얕은 반복 70%</td><td>스쿼트</td><td>자세 다름 1.00, 빠름 1.00, 누락·추가 0.00</td><td class="num">0.98</td><td class="num">0.20</td><td class="num">0.55</td><td class="num">2.20</td></tr>
+<tr><td>얕은 반복 70%</td><td>데드리프트</td><td>자세 다름 1.00, 빠름 0.45, 누락·추가 1.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.05</td><td class="num">2.00</td></tr>
+<tr><td>얕은 반복 70%</td><td>벤치프레스</td><td>자세 다름 1.00, 빠름 1.00, 누락·추가 0.00</td><td class="num">0.99</td><td class="num">0.10</td><td class="num">0.00</td><td class="num">2.10</td></tr>
+<tr><td>멈칫 0.15 s</td><td>스쿼트</td><td>(정지 아님) 느림 0.80, 판정 없음 0.20</td><td class="num">0.99</td><td class="num">0.10</td><td class="num">0.60</td><td class="num">0.15</td></tr>
+<tr><td>멈칫 0.15 s</td><td>데드리프트</td><td>(정지 아님) 느림 0.20, 판정 없음 0.80</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.15</td><td class="num">0.00</td></tr>
+<tr><td>멈칫 0.15 s</td><td>벤치프레스</td><td>(정지 아님) 느림 0.00, 판정 없음 1.00</td><td class="num">0.98</td><td class="num">0.15</td><td class="num">0.00</td><td class="num">0.25</td></tr>
+<tr><td>멈칫 0.25 s</td><td>스쿼트</td><td>(정지 아님) 느림 1.00, 판정 없음 0.00</td><td class="num">0.99</td><td class="num">0.10</td><td class="num">0.05</td><td class="num">0.10</td></tr>
+<tr><td>멈칫 0.25 s</td><td>데드리프트</td><td>(정지 아님) 느림 1.00, 판정 없음 0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.80</td><td class="num">0.00</td></tr>
+<tr><td>멈칫 0.25 s</td><td>벤치프레스</td><td>(정지 아님) 느림 0.40, 판정 없음 0.60</td><td class="num">0.98</td><td class="num">0.15</td><td class="num">0.20</td><td class="num">0.25</td></tr>
+<tr><td>멈칫 0.4 s</td><td>스쿼트</td><td>추가 정지 0.00, 느림 1.00, 못 봄 0.00</td><td class="num">0.98</td><td class="num">0.15</td><td class="num">0.00</td><td class="num">0.15</td></tr>
+<tr><td>멈칫 0.4 s</td><td>데드리프트</td><td>추가 정지 0.00, 느림 1.00, 못 봄 0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.05</td><td class="num">0.00</td></tr>
+<tr><td>멈칫 0.4 s</td><td>벤치프레스</td><td>추가 정지 0.80, 느림 0.20, 못 봄 0.00</td><td class="num">0.99</td><td class="num">0.10</td><td class="num">0.05</td><td class="num">0.20</td></tr>
+<tr><td>바닥 정지 0.5 s</td><td>스쿼트</td><td>추가 정지 1.00, 느림 0.00, 못 봄 0.00</td><td class="num">0.99</td><td class="num">0.10</td><td class="num">0.00</td><td class="num">0.10</td></tr>
+<tr><td>바닥 정지 0.5 s</td><td>데드리프트</td><td>추가 정지 0.95, 느림 0.05, 못 봄 0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>바닥 정지 0.5 s</td><td>벤치프레스</td><td>추가 정지 1.00, 느림 0.00, 못 봄 0.00</td><td class="num">0.99</td><td class="num">0.10</td><td class="num">0.00</td><td class="num">0.20</td></tr>
+<tr><td>바닥 정지 1.0 s</td><td>스쿼트</td><td>추가 정지 1.00, 느림 0.00, 못 봄 0.00</td><td class="num">0.99</td><td class="num">0.10</td><td class="num">0.00</td><td class="num">0.10</td></tr>
+<tr><td>바닥 정지 1.0 s</td><td>데드리프트</td><td>추가 정지 1.00, 느림 0.00, 못 봄 0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>바닥 정지 1.0 s</td><td>벤치프레스</td><td>추가 정지 1.00, 느림 0.00, 못 봄 0.00</td><td class="num">0.99</td><td class="num">0.10</td><td class="num">0.00</td><td class="num">0.20</td></tr>
+</table>
+<h3>B3 잡음 (실험 1 · 2 에 독립 0.5 · 1.0 cm, 저역 통과 1.0 cm; 3,870쌍)</h3>
+<ul><li>0.5 cm (11월 수준)에서 CP-DTW 반복 판정은 같은 횟수 0.96, 다른 횟수 0.96 이다. 다른 횟수의 우위(① 0.53, ② 0.67)도 남는다.</li><li>1.0 cm 에서는 같은 횟수에서 CP-DTW (독립 0.77, 저역 0.62)가 ① (0.92 / 0.84)에 뒤지고, 허위 판정이 분당 14.2 / 26.3 개로 ① (3.7 / 8.6)의 3–4 배다. 다른 횟수에서는 CP-DTW 가 가장 높다 (0.78 / 0.65).</li><li>약한 곳은 정렬이 아니라 체크포인트 검출이다. 잡음이 정지 문턱 <code>v_low</code> 를 최고 속도의 35–43% 로 올려, 동작의 느린 부분이 코치와 학생에서 다른 자리에서 정지가 된다.</li><li>종목 차이가 크다. 1.0 cm 에서 스쿼트 0.93 / 0.86, 데드리프트 0.79 / 0.58, 벤치 0.60 / 0.48. 벤치는 자동 τ 가 10.7–14.7° 로 상한 근처여서 자세 판정이 사실상 꺼진다.</li><li>최종 엔진의 B3 값은 일지와 반복 판정이 같지만(차이 0.01 이하), 데드리프트 · 벤치 1.0 cm 의 허위 누락 · 추가가 0.15–0.6 개/클립 늘고 허위 빠르기가 그만큼 준다. 수정 5 (B4) 가 잡음으로 어긋난 정지 쌍을 '느림' 대신 '누락 · 추가'로 부르기 때문이다 (B4 일지 덧붙임). 고치지 않았다.</li></ul>
+<h4>표 B3-1. 실험 1 의 9조건에 잡음 (3종목, test 20시드 평균). 잡음은 코치 · 학생 모두에</h4>
+<table><tr><th>횟수</th><th>잡음</th><th>방법</th><th>반복 판정 정확도</th><th>구조 F1</th><th>허위 누락·추가</th><th>허위 빠르기</th><th>허위 자세</th><th>허위 판정 (개/분)</th></tr>
+<tr><td>같음</td><td>잡음 없음</td><td>① 프레임 전체 DTW</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.09</td><td class="num">0.00</td><td class="num">0.31</td></tr>
+<tr><td>같음</td><td>잡음 없음</td><td>② DTW 짝짓기</td><td class="num">0.99</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.09</td><td class="num">0.36</td></tr>
+<tr><td>같음</td><td>잡음 없음</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.99</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.09</td><td class="num">0.36</td></tr>
+<tr><td>같음</td><td>잡음 없음</td><td>④ CP-DTW</td><td class="num">0.99</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.09</td><td class="num">0.36</td></tr>
+<tr><td>같음</td><td>독립 0.5 cm</td><td>① 프레임 전체 DTW</td><td class="num">0.97</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.48</td><td class="num">0.03</td><td class="num">1.75</td></tr>
+<tr><td>같음</td><td>독립 0.5 cm</td><td>② DTW 짝짓기</td><td class="num">0.96</td><td class="num">1.00</td><td class="num">0.12</td><td class="num">0.13</td><td class="num">0.39</td><td class="num">2.37</td></tr>
+<tr><td>같음</td><td>독립 0.5 cm</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.96</td><td class="num">1.00</td><td class="num">0.10</td><td class="num">0.13</td><td class="num">0.39</td><td class="num">2.31</td></tr>
+<tr><td>같음</td><td>독립 0.5 cm</td><td>④ CP-DTW</td><td class="num">0.96</td><td class="num">1.00</td><td class="num">0.10</td><td class="num">0.13</td><td class="num">0.39</td><td class="num">2.31</td></tr>
+<tr><td>같음</td><td>독립 1.0 cm</td><td>① 프레임 전체 DTW</td><td class="num">0.92</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.77</td><td class="num">0.23</td><td class="num">3.74</td></tr>
+<tr><td>같음</td><td>독립 1.0 cm</td><td>② DTW 짝짓기</td><td class="num">0.77</td><td class="num">0.64</td><td class="num">1.07</td><td class="num">1.87</td><td class="num">1.12</td><td class="num">14.61</td></tr>
+<tr><td>같음</td><td>독립 1.0 cm</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.77</td><td class="num">0.62</td><td class="num">0.96</td><td class="num">1.88</td><td class="num">1.13</td><td class="num">14.27</td></tr>
+<tr><td>같음</td><td>독립 1.0 cm</td><td>④ CP-DTW</td><td class="num">0.77</td><td class="num">0.62</td><td class="num">0.99</td><td class="num">1.87</td><td class="num">1.10</td><td class="num">14.22</td></tr>
+<tr><td>같음</td><td>저역 통과 1.0 cm</td><td>① 프레임 전체 DTW</td><td class="num">0.84</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">1.88</td><td class="num">0.38</td><td class="num">8.57</td></tr>
+<tr><td>같음</td><td>저역 통과 1.0 cm</td><td>② DTW 짝짓기</td><td class="num">0.61</td><td class="num">0.50</td><td class="num">2.32</td><td class="num">3.72</td><td class="num">1.71</td><td class="num">27.68</td></tr>
+<tr><td>같음</td><td>저역 통과 1.0 cm</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.61</td><td class="num">0.51</td><td class="num">1.77</td><td class="num">4.03</td><td class="num">1.78</td><td class="num">27.11</td></tr>
+<tr><td>같음</td><td>저역 통과 1.0 cm</td><td>④ CP-DTW</td><td class="num">0.62</td><td class="num">0.49</td><td class="num">1.86</td><td class="num">3.82</td><td class="num">1.68</td><td class="num">26.33</td></tr>
+<tr><td>다름</td><td>잡음 없음</td><td>① 프레임 전체 DTW</td><td class="num">0.53</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">3.47</td><td class="num">3.71</td><td class="num">36.72</td></tr>
+<tr><td>다름</td><td>잡음 없음</td><td>② DTW 짝짓기</td><td class="num">0.69</td><td class="num">0.28</td><td class="num">0.95</td><td class="num">0.01</td><td class="num">0.06</td><td class="num">4.27</td></tr>
+<tr><td>다름</td><td>잡음 없음</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.74</td><td class="num">0.37</td><td class="num">0.95</td><td class="num">0.01</td><td class="num">0.02</td><td class="num">4.09</td></tr>
+<tr><td>다름</td><td>잡음 없음</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.05</td><td class="num">0.19</td></tr>
+<tr><td>다름</td><td>독립 0.5 cm</td><td>① 프레임 전체 DTW</td><td class="num">0.53</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">3.45</td><td class="num">3.57</td><td class="num">35.25</td></tr>
+<tr><td>다름</td><td>독립 0.5 cm</td><td>② DTW 짝짓기</td><td class="num">0.67</td><td class="num">0.26</td><td class="num">0.98</td><td class="num">0.10</td><td class="num">0.27</td><td class="num">5.39</td></tr>
+<tr><td>다름</td><td>독립 0.5 cm</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.71</td><td class="num">0.34</td><td class="num">1.06</td><td class="num">0.08</td><td class="num">0.19</td><td class="num">5.49</td></tr>
+<tr><td>다름</td><td>독립 0.5 cm</td><td>④ CP-DTW</td><td class="num">0.96</td><td class="num">0.99</td><td class="num">0.09</td><td class="num">0.11</td><td class="num">0.30</td><td class="num">1.90</td></tr>
+<tr><td>다름</td><td>독립 1.0 cm</td><td>① 프레임 전체 DTW</td><td class="num">0.56</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">2.76</td><td class="num">3.24</td><td class="num">29.43</td></tr>
+<tr><td>다름</td><td>독립 1.0 cm</td><td>② DTW 짝짓기</td><td class="num">0.55</td><td class="num">0.26</td><td class="num">1.46</td><td class="num">1.53</td><td class="num">0.90</td><td class="num">15.07</td></tr>
+<tr><td>다름</td><td>독립 1.0 cm</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.59</td><td class="num">0.32</td><td class="num">1.28</td><td class="num">1.54</td><td class="num">0.76</td><td class="num">13.97</td></tr>
+<tr><td>다름</td><td>독립 1.0 cm</td><td>④ CP-DTW</td><td class="num">0.78</td><td class="num">0.81</td><td class="num">0.76</td><td class="num">1.64</td><td class="num">0.96</td><td class="num">12.52</td></tr>
+<tr><td>다름</td><td>저역 통과 1.0 cm</td><td>① 프레임 전체 DTW</td><td class="num">0.53</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">3.46</td><td class="num">2.91</td><td class="num">29.91</td></tr>
+<tr><td>다름</td><td>저역 통과 1.0 cm</td><td>② DTW 짝짓기</td><td class="num">0.49</td><td class="num">0.31</td><td class="num">2.23</td><td class="num">2.85</td><td class="num">1.42</td><td class="num">24.06</td></tr>
+<tr><td>다름</td><td>저역 통과 1.0 cm</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.52</td><td class="num">0.32</td><td class="num">1.76</td><td class="num">3.13</td><td class="num">1.29</td><td class="num">22.67</td></tr>
+<tr><td>다름</td><td>저역 통과 1.0 cm</td><td>④ CP-DTW</td><td class="num">0.65</td><td class="num">0.70</td><td class="num">1.43</td><td class="num">3.06</td><td class="num">1.41</td><td class="num">21.29</td></tr>
+</table>
+<h4>표 B3-2. CP-DTW 종목별: 잡음에 따라 체크포인트 수와 자동 τ 가 어떻게 움직이나</h4>
+<table><tr><th>종목</th><th>잡음</th><th>반복 판정 정확도</th><th>허위 판정 (개/분)</th><th>코치 체크포인트</th><th>학생 체크포인트</th><th>τ (°)</th><th>κ</th></tr>
+<tr><td>스쿼트</td><td>잡음 없음</td><td class="num">0.99</td><td class="num">0.32</td><td class="num">11.0</td><td class="num">11.0</td><td class="num">3.13</td><td class="num">18.35</td></tr>
+<tr><td>스쿼트</td><td>독립 0.5 cm</td><td class="num">0.97</td><td class="num">1.40</td><td class="num">11.0</td><td class="num">11.0</td><td class="num">3.56</td><td class="num">16.33</td></tr>
+<tr><td>스쿼트</td><td>독립 1.0 cm</td><td class="num">0.93</td><td class="num">4.55</td><td class="num">11.0</td><td class="num">11.0</td><td class="num">5.39</td><td class="num">11.08</td></tr>
+<tr><td>스쿼트</td><td>저역 통과 1.0 cm</td><td class="num">0.86</td><td class="num">7.90</td><td class="num">10.9</td><td class="num">11.0</td><td class="num">9.95</td><td class="num">6.00</td></tr>
+<tr><td>데드리프트</td><td>잡음 없음</td><td class="num">1.00</td><td class="num">0.01</td><td class="num">11.0</td><td class="num">11.0</td><td class="num">3.00</td><td class="num">13.83</td></tr>
+<tr><td>데드리프트</td><td>독립 0.5 cm</td><td class="num">0.96</td><td class="num">1.27</td><td class="num">11.0</td><td class="num">11.0</td><td class="num">3.09</td><td class="num">13.51</td></tr>
+<tr><td>데드리프트</td><td>독립 1.0 cm</td><td class="num">0.79</td><td class="num">9.90</td><td class="num">11.0</td><td class="num">10.5</td><td class="num">5.89</td><td class="num">7.33</td></tr>
+<tr><td>데드리프트</td><td>저역 통과 1.0 cm</td><td class="num">0.58</td><td class="num">23.98</td><td class="num">11.1</td><td class="num">10.5</td><td class="num">12.65</td><td class="num">4.22</td></tr>
+<tr><td>벤치프레스</td><td>잡음 없음</td><td class="num">0.99</td><td class="num">0.41</td><td class="num">11.0</td><td class="num">11.0</td><td class="num">3.27</td><td class="num">13.33</td></tr>
+<tr><td>벤치프레스</td><td>독립 0.5 cm</td><td class="num">0.95</td><td class="num">3.43</td><td class="num">11.0</td><td class="num">11.0</td><td class="num">3.96</td><td class="num">11.22</td></tr>
+<tr><td>벤치프레스</td><td>독립 1.0 cm</td><td class="num">0.60</td><td class="num">24.81</td><td class="num">10.7</td><td class="num">10.1</td><td class="num">10.72</td><td class="num">4.66</td></tr>
+<tr><td>벤치프레스</td><td>저역 통과 1.0 cm</td><td class="num">0.48</td><td class="num">37.04</td><td class="num">10.9</td><td class="num">10.7</td><td class="num">14.74</td><td class="num">4.00</td></tr>
+</table>
+<h4>표 B3-3. 실험 2 (크기 단계)에 잡음 1.0 cm. 앞 칸 자세 검출률 (V-E0 은 허위 자세 개/클립), 뒤 칸 허위 판정 개/분</h4>
+<table><tr><th>조건</th><th>잡음 없음: 검출</th><th>잡음 없음: 허위/분</th><th>독립 1.0: 검출</th><th>독립 1.0: 허위/분</th><th>저역 1.0: 검출</th><th>저역 1.0: 허위/분</th></tr>
+<tr><td>V-E0</td><td class="num">0.10</td><td class="num">0.41</td><td class="num">1.05</td><td class="num">12.63</td><td class="num">1.77</td><td class="num">26.14</td></tr>
+<tr><td>V-R90</td><td class="num">0.83</td><td class="num">0.21</td><td class="num">0.48</td><td class="num">11.93</td><td class="num">0.39</td><td class="num">24.91</td></tr>
+<tr><td>V-R80</td><td class="num">1.00</td><td class="num">0.21</td><td class="num">0.70</td><td class="num">14.49</td><td class="num">0.51</td><td class="num">27.40</td></tr>
+<tr><td>V-R70</td><td class="num">1.00</td><td class="num">0.21</td><td class="num">0.53</td><td class="num">18.32</td><td class="num">0.50</td><td class="num">27.93</td></tr>
+<tr><td>V-R60</td><td class="num">1.00</td><td class="num">0.21</td><td class="num">0.39</td><td class="num">19.93</td><td class="num">0.47</td><td class="num">28.07</td></tr>
+<tr><td>V-X10</td><td class="num">0.91</td><td class="num">0.21</td><td class="num">0.40</td><td class="num">10.63</td><td class="num">0.37</td><td class="num">22.48</td></tr>
+<tr><td>V-X20</td><td class="num">1.00</td><td class="num">0.21</td><td class="num">0.85</td><td class="num">10.51</td><td class="num">0.50</td><td class="num">23.31</td></tr>
+<tr><td>V-X30</td><td class="num">1.00</td><td class="num">0.21</td><td class="num">0.94</td><td class="num">10.45</td><td class="num">0.69</td><td class="num">23.57</td></tr>
+</table>
+<h3>B4 판정 종류: 대체와 정지 누락 (4조건, 360쌍)</h3>
+<ul><li>대체 (2번째 반복을 다른 동작으로): CP-DTW 는 스쿼트 → 굿모닝 40 · 70°, 벤치 → 플라이 40° 를 20 / 20 '대체'로 낸다. 데드리프트 → 무릎 위주 앉기 40 · 70° 와 플라이 70° 는 '자세 다름'(60–85°)이다.<ul><li>대체 판정은 체크포인트의 움직임 방향이 다를 때 나온다. 같은 방향으로 다른 자세를 만드는 동작은 일치 비용이 2.8–3.2 로 벤치의 얕은 반복(2.9–3.0)과 겹쳐, σ 로 가를 수 없다.</li><li>② 는 언제나 '추가'(+ 누락), ① 은 언제나 '자세 다름'이고 나머지 반복에 허위 판정 5.4–7.3 개/클립을 낸다.</li><li>나머지 반복 판정 정확도: ④ 0.87–0.98, ② 0.77–0.90, ① 0.76–0.79. ④ 가 1.00 이 아닌 것은 바뀐 반복 경계에 걸친 단위가 '느림'이 되기 때문이다.</li></ul></li><li>정지 누락 (코치만 바닥에서 0.5 · 1.0 s 멈춤): ②–④ 19–20 / 20, ① 0 / 20.</li></ul>
+<h4>표 B4-1. 2번째 반복을 다른 동작으로 바꿨을 때 그 반복을 뭐라고 했나 (클립 비율, test 20시드). 스쿼트 → 굿모닝, 데드리프트 → 무릎 위주 앉기, 벤치프레스 → 플라이</h4>
+<table><tr><th>바꾼 크기</th><th>종목</th><th>방법</th><th>대체</th><th>자세 다름</th><th>추가</th><th>누락만</th><th>판정 없음</th><th>나머지 반복 판정 정확도</th><th>나머지 허위 판정 (개/클립)</th></tr>
+<tr><td>40°</td><td>스쿼트</td><td>① 프레임 전체 DTW</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.76</td><td class="num">5.75</td></tr>
+<tr><td>40°</td><td>스쿼트</td><td>② DTW 짝짓기</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.77</td><td class="num">1.05</td></tr>
+<tr><td>40°</td><td>스쿼트</td><td>③ CP-DTW − 방문 순번</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.87</td><td class="num">0.10</td></tr>
+<tr><td>40°</td><td>스쿼트</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.87</td><td class="num">0.10</td></tr>
+<tr><td>40°</td><td>데드리프트</td><td>① 프레임 전체 DTW</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.79</td><td class="num">7.30</td></tr>
+<tr><td>40°</td><td>데드리프트</td><td>② DTW 짝짓기</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.83</td><td class="num">1.00</td></tr>
+<tr><td>40°</td><td>데드리프트</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.88</td><td class="num">0.00</td></tr>
+<tr><td>40°</td><td>데드리프트</td><td>④ CP-DTW</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.88</td><td class="num">0.00</td></tr>
+<tr><td>40°</td><td>벤치프레스</td><td>① 프레임 전체 DTW</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.78</td><td class="num">5.35</td></tr>
+<tr><td>40°</td><td>벤치프레스</td><td>② DTW 짝짓기</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.79</td><td class="num">0.80</td></tr>
+<tr><td>40°</td><td>벤치프레스</td><td>③ CP-DTW − 방문 순번</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.88</td><td class="num">0.10</td></tr>
+<tr><td>40°</td><td>벤치프레스</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.88</td><td class="num">0.10</td></tr>
+<tr><td>70°</td><td>스쿼트</td><td>① 프레임 전체 DTW</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.76</td><td class="num">5.75</td></tr>
+<tr><td>70°</td><td>스쿼트</td><td>② DTW 짝짓기</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.82</td><td class="num">1.05</td></tr>
+<tr><td>70°</td><td>스쿼트</td><td>③ CP-DTW − 방문 순번</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.93</td><td class="num">0.10</td></tr>
+<tr><td>70°</td><td>스쿼트</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.93</td><td class="num">0.10</td></tr>
+<tr><td>70°</td><td>데드리프트</td><td>① 프레임 전체 DTW</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.79</td><td class="num">7.25</td></tr>
+<tr><td>70°</td><td>데드리프트</td><td>② DTW 짝짓기</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.84</td><td class="num">1.00</td></tr>
+<tr><td>70°</td><td>데드리프트</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.92</td><td class="num">0.00</td></tr>
+<tr><td>70°</td><td>데드리프트</td><td>④ CP-DTW</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.92</td><td class="num">0.00</td></tr>
+<tr><td>70°</td><td>벤치프레스</td><td>① 프레임 전체 DTW</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.78</td><td class="num">5.35</td></tr>
+<tr><td>70°</td><td>벤치프레스</td><td>② DTW 짝짓기</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.90</td><td class="num">0.80</td></tr>
+<tr><td>70°</td><td>벤치프레스</td><td>③ CP-DTW − 방문 순번</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.98</td><td class="num">0.10</td></tr>
+<tr><td>70°</td><td>벤치프레스</td><td>④ CP-DTW</td><td class="num">0.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.98</td><td class="num">0.10</td></tr>
+</table>
+<h4>표 B4-2. 코치만 2번째 반복의 최저점에서 멈췄을 때 (정지 누락). 검출 = 그 정지를 누락으로 낸 클립</h4>
+<table><tr><th>코치 정지</th><th>종목</th><th>방법</th><th>정지 누락 검출</th><th>반복 판정 정확도</th><th>허위 누락·추가</th><th>허위 빠르기</th><th>허위 자세</th></tr>
+<tr><td>0.5 s</td><td>스쿼트</td><td>① 프레임 전체 DTW</td><td>0 / 20</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>0.5 s</td><td>스쿼트</td><td>② DTW 짝짓기</td><td>20 / 20</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.10</td></tr>
+<tr><td>0.5 s</td><td>스쿼트</td><td>③ CP-DTW − 방문 순번</td><td>20 / 20</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.10</td></tr>
+<tr><td>0.5 s</td><td>스쿼트</td><td>④ CP-DTW</td><td>20 / 20</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.10</td></tr>
+<tr><td>0.5 s</td><td>데드리프트</td><td>① 프레임 전체 DTW</td><td>0 / 20</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.20</td><td class="num">0.00</td></tr>
+<tr><td>0.5 s</td><td>데드리프트</td><td>② DTW 짝짓기</td><td>19 / 20</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>0.5 s</td><td>데드리프트</td><td>③ CP-DTW − 방문 순번</td><td>19 / 20</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>0.5 s</td><td>데드리프트</td><td>④ CP-DTW</td><td>19 / 20</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>0.5 s</td><td>벤치프레스</td><td>① 프레임 전체 DTW</td><td>0 / 20</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.30</td><td class="num">0.05</td></tr>
+<tr><td>0.5 s</td><td>벤치프레스</td><td>② DTW 짝짓기</td><td>20 / 20</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.20</td></tr>
+<tr><td>0.5 s</td><td>벤치프레스</td><td>③ CP-DTW − 방문 순번</td><td>20 / 20</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.20</td></tr>
+<tr><td>0.5 s</td><td>벤치프레스</td><td>④ CP-DTW</td><td>20 / 20</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.20</td></tr>
+<tr><td>1.0 s</td><td>스쿼트</td><td>① 프레임 전체 DTW</td><td>0 / 20</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>1.0 s</td><td>스쿼트</td><td>② DTW 짝짓기</td><td>20 / 20</td><td class="num">0.98</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.20</td></tr>
+<tr><td>1.0 s</td><td>스쿼트</td><td>③ CP-DTW − 방문 순번</td><td>20 / 20</td><td class="num">0.98</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.20</td></tr>
+<tr><td>1.0 s</td><td>스쿼트</td><td>④ CP-DTW</td><td>20 / 20</td><td class="num">0.98</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.20</td></tr>
+<tr><td>1.0 s</td><td>데드리프트</td><td>① 프레임 전체 DTW</td><td>0 / 20</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.20</td><td class="num">0.00</td></tr>
+<tr><td>1.0 s</td><td>데드리프트</td><td>② DTW 짝짓기</td><td>20 / 20</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>1.0 s</td><td>데드리프트</td><td>③ CP-DTW − 방문 순번</td><td>20 / 20</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>1.0 s</td><td>데드리프트</td><td>④ CP-DTW</td><td>20 / 20</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>1.0 s</td><td>벤치프레스</td><td>① 프레임 전체 DTW</td><td>0 / 20</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.30</td><td class="num">0.00</td></tr>
+<tr><td>1.0 s</td><td>벤치프레스</td><td>② DTW 짝짓기</td><td>20 / 20</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.20</td></tr>
+<tr><td>1.0 s</td><td>벤치프레스</td><td>③ CP-DTW − 방문 순번</td><td>20 / 20</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.20</td></tr>
+<tr><td>1.0 s</td><td>벤치프레스</td><td>④ CP-DTW</td><td>20 / 20</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.20</td></tr>
+</table>
+<h3>B5 크기 · 위치 (10조건, 900쌍)</h3>
+<ul><li>빠르기 검출 곡선 (2번째 반복 × 0.6–2.0): ② 와 ④ 는 같은 값이다 (횟수가 같으면 짝짓기가 같다). × 1.4 이상 · × 0.6 이하 0.95–1.00, × 1.2 · × 0.8 은 0.17–0.87 (정답 구간 6–15개뿐인 경계 사례). ① 은 × 1.2 에서 0.43–0.71 이고 데드리프트에서 모든 배율에 허위 빠르기 0.3–0.85 개/클립을 낸다.</li><li>학생 전체 × 1.3: 템포 1.31–1.33, 허위 빠르기 0 (① 은 데드리프트 1.05 개/클립).</li><li>겹침 (× 1.6 + 가동 범위 70%) · 위치 (얕은 반복이 1 · 5번째): 자세 · 빠르기 검출 1.00.</li><li>남는 허위 판정은 느린 반복과 앞 반복의 경계에 걸친 단위의 '느림'(× 2.0 · 겹침에서 0.40–0.75 개/클립)과, 벤치 겹침에서 느리고 얕은 바닥이 정지가 된 '추가 정지'(0.50 개/클립)다.</li></ul>
+<h4>표 B5-1. 2번째 반복의 빠르기 배율별 검출 곡선 (test 20시드). 칸마다 검출률 (정답 구간 수), 허위 빠르기 개/클립. 정답 기준은 비율 1.25 / 0.8 밖이고 시간 차 0.15 s 이상인 구간</h4>
+<table><tr><th>배율</th><th>방법</th><th>스쿼트 검출</th><th>스쿼트 허위</th><th>데드리프트 검출</th><th>데드리프트 허위</th><th>벤치프레스 검출</th><th>벤치프레스 허위</th></tr>
+<tr><td>× 0.6</td><td>① 프레임 전체 DTW</td><td class="num">1.00 (40)</td><td class="num">0.00</td><td class="num">1.00 (40)</td><td class="num">0.40</td><td class="num">1.00 (40)</td><td class="num">0.00</td></tr>
+<tr><td>× 0.6</td><td>② DTW 짝짓기</td><td class="num">1.00 (40)</td><td class="num">0.05</td><td class="num">1.00 (40)</td><td class="num">0.00</td><td class="num">1.00 (40)</td><td class="num">0.00</td></tr>
+<tr><td>× 0.6</td><td>④ CP-DTW</td><td class="num">1.00 (40)</td><td class="num">0.05</td><td class="num">1.00 (40)</td><td class="num">0.00</td><td class="num">1.00 (40)</td><td class="num">0.00</td></tr>
+<tr><td>× 0.8</td><td>① 프레임 전체 DTW</td><td class="num">0.17 (12)</td><td class="num">0.00</td><td class="num">0.87 (15)</td><td class="num">0.40</td><td class="num">0.93 (15)</td><td class="num">0.35</td></tr>
+<tr><td>× 0.8</td><td>② DTW 짝짓기</td><td class="num">0.17 (12)</td><td class="num">0.00</td><td class="num">0.87 (15)</td><td class="num">0.05</td><td class="num">0.87 (15)</td><td class="num">0.05</td></tr>
+<tr><td>× 0.8</td><td>④ CP-DTW</td><td class="num">0.17 (12)</td><td class="num">0.00</td><td class="num">0.87 (15)</td><td class="num">0.05</td><td class="num">0.87 (15)</td><td class="num">0.05</td></tr>
+<tr><td>× 1.2</td><td>① 프레임 전체 DTW</td><td class="num">0.50 (6)</td><td class="num">0.00</td><td class="num">0.43 (7)</td><td class="num">0.85</td><td class="num">0.71 (7)</td><td class="num">0.05</td></tr>
+<tr><td>× 1.2</td><td>② DTW 짝짓기</td><td class="num">0.83 (6)</td><td class="num">0.00</td><td class="num">0.86 (7)</td><td class="num">0.10</td><td class="num">0.71 (7)</td><td class="num">0.05</td></tr>
+<tr><td>× 1.2</td><td>④ CP-DTW</td><td class="num">0.83 (6)</td><td class="num">0.00</td><td class="num">0.86 (7)</td><td class="num">0.10</td><td class="num">0.71 (7)</td><td class="num">0.05</td></tr>
+<tr><td>× 1.4</td><td>① 프레임 전체 DTW</td><td class="num">0.97 (39)</td><td class="num">0.00</td><td class="num">0.92 (39)</td><td class="num">0.35</td><td class="num">0.97 (39)</td><td class="num">0.00</td></tr>
+<tr><td>× 1.4</td><td>② DTW 짝짓기</td><td class="num">0.95 (39)</td><td class="num">0.00</td><td class="num">0.95 (39)</td><td class="num">0.05</td><td class="num">1.00 (39)</td><td class="num">0.00</td></tr>
+<tr><td>× 1.4</td><td>④ CP-DTW</td><td class="num">0.95 (39)</td><td class="num">0.00</td><td class="num">0.95 (39)</td><td class="num">0.05</td><td class="num">1.00 (39)</td><td class="num">0.00</td></tr>
+<tr><td>× 1.6</td><td>① 프레임 전체 DTW</td><td class="num">1.00 (40)</td><td class="num">0.00</td><td class="num">1.00 (56)</td><td class="num">0.30</td><td class="num">1.00 (40)</td><td class="num">0.00</td></tr>
+<tr><td>× 1.6</td><td>② DTW 짝짓기</td><td class="num">1.00 (40)</td><td class="num">0.00</td><td class="num">1.00 (56)</td><td class="num">0.00</td><td class="num">1.00 (40)</td><td class="num">0.00</td></tr>
+<tr><td>× 1.6</td><td>④ CP-DTW</td><td class="num">1.00 (40)</td><td class="num">0.00</td><td class="num">1.00 (56)</td><td class="num">0.00</td><td class="num">1.00 (40)</td><td class="num">0.00</td></tr>
+<tr><td>× 2.0</td><td>① 프레임 전체 DTW</td><td class="num">1.00 (40)</td><td class="num">0.00</td><td class="num">1.00 (60)</td><td class="num">0.35</td><td class="num">0.83 (54)</td><td class="num">0.00</td></tr>
+<tr><td>× 2.0</td><td>② DTW 짝짓기</td><td class="num">1.00 (40)</td><td class="num">0.40</td><td class="num">1.00 (60)</td><td class="num">0.75</td><td class="num">1.00 (54)</td><td class="num">0.00</td></tr>
+<tr><td>× 2.0</td><td>④ CP-DTW</td><td class="num">1.00 (40)</td><td class="num">0.40</td><td class="num">1.00 (60)</td><td class="num">0.75</td><td class="num">1.00 (54)</td><td class="num">0.00</td></tr>
+</table>
+<h4>표 B5-2. 학생 전체가 1.3배 느릴 때 (G13): 전체 템포를 맞게 잡고 아무 반복도 느리다고 하지 않나</h4>
+<table><tr><th>종목</th><th>방법</th><th>정답 템포</th><th>추정 템포</th><th>구간 시간 비 오차 (%)</th><th>허위 빠르기</th><th>반복 판정 정확도</th></tr>
+<tr><td>스쿼트</td><td>① 프레임 전체 DTW</td><td class="num">1.30</td><td class="num">1.31</td><td class="num">1.1</td><td class="num">0.00</td><td class="num">1.00</td></tr>
+<tr><td>스쿼트</td><td>② DTW 짝짓기</td><td class="num">1.30</td><td class="num">1.31</td><td class="num">0.8</td><td class="num">0.00</td><td class="num">1.00</td></tr>
+<tr><td>스쿼트</td><td>④ CP-DTW</td><td class="num">1.30</td><td class="num">1.31</td><td class="num">0.8</td><td class="num">0.00</td><td class="num">1.00</td></tr>
+<tr><td>데드리프트</td><td>① 프레임 전체 DTW</td><td class="num">1.30</td><td class="num">1.30</td><td class="num">1.4</td><td class="num">1.05</td><td class="num">0.93</td></tr>
+<tr><td>데드리프트</td><td>② DTW 짝짓기</td><td class="num">1.30</td><td class="num">1.31</td><td class="num">1.1</td><td class="num">0.00</td><td class="num">1.00</td></tr>
+<tr><td>데드리프트</td><td>④ CP-DTW</td><td class="num">1.30</td><td class="num">1.31</td><td class="num">1.1</td><td class="num">0.00</td><td class="num">1.00</td></tr>
+<tr><td>벤치프레스</td><td>① 프레임 전체 DTW</td><td class="num">1.30</td><td class="num">1.32</td><td class="num">2.1</td><td class="num">0.00</td><td class="num">1.00</td></tr>
+<tr><td>벤치프레스</td><td>② DTW 짝짓기</td><td class="num">1.30</td><td class="num">1.33</td><td class="num">2.2</td><td class="num">0.00</td><td class="num">0.99</td></tr>
+<tr><td>벤치프레스</td><td>④ CP-DTW</td><td class="num">1.30</td><td class="num">1.33</td><td class="num">2.2</td><td class="num">0.00</td><td class="num">0.99</td></tr>
+</table>
+<h4>표 B5-3. 겹침과 위치: 자세 검출률, 빠르기 검출률, 반복 판정 정확도, 허위 판정 (개/클립)</h4>
+<table><tr><th>조건</th><th>종목</th><th>방법</th><th>자세 검출</th><th>빠르기 검출</th><th>반복 판정 정확도</th><th>허위 빠르기</th><th>허위 자세</th><th>허위 누락·추가</th></tr>
+<tr><td>느림 1.6 + 얕음 70% (2번째)</td><td>스쿼트</td><td>① 프레임 전체 DTW</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>느림 1.6 + 얕음 70% (2번째)</td><td>스쿼트</td><td>② DTW 짝짓기</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.95</td><td class="num">0.40</td><td class="num">0.05</td><td class="num">0.00</td></tr>
+<tr><td>느림 1.6 + 얕음 70% (2번째)</td><td>스쿼트</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.95</td><td class="num">0.40</td><td class="num">0.05</td><td class="num">0.00</td></tr>
+<tr><td>느림 1.6 + 얕음 70% (2번째)</td><td>데드리프트</td><td>① 프레임 전체 DTW</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.20</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>느림 1.6 + 얕음 70% (2번째)</td><td>데드리프트</td><td>② DTW 짝짓기</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.95</td><td class="num">0.60</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>느림 1.6 + 얕음 70% (2번째)</td><td>데드리프트</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.95</td><td class="num">0.60</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>느림 1.6 + 얕음 70% (2번째)</td><td>벤치프레스</td><td>① 프레임 전체 DTW</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>느림 1.6 + 얕음 70% (2번째)</td><td>벤치프레스</td><td>② DTW 짝짓기</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.98</td><td class="num">0.00</td><td class="num">0.20</td><td class="num">0.50</td></tr>
+<tr><td>느림 1.6 + 얕음 70% (2번째)</td><td>벤치프레스</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.98</td><td class="num">0.00</td><td class="num">0.20</td><td class="num">0.50</td></tr>
+<tr><td>얕음 70% (1번째)</td><td>스쿼트</td><td>① 프레임 전체 DTW</td><td class="num">1.00</td><td class="num">–</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (1번째)</td><td>스쿼트</td><td>② DTW 짝짓기</td><td class="num">1.00</td><td class="num">–</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.10</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (1번째)</td><td>스쿼트</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">–</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.10</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (1번째)</td><td>데드리프트</td><td>① 프레임 전체 DTW</td><td class="num">1.00</td><td class="num">–</td><td class="num">0.99</td><td class="num">0.25</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (1번째)</td><td>데드리프트</td><td>② DTW 짝짓기</td><td class="num">1.00</td><td class="num">–</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (1번째)</td><td>데드리프트</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">–</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (1번째)</td><td>벤치프레스</td><td>① 프레임 전체 DTW</td><td class="num">1.00</td><td class="num">–</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (1번째)</td><td>벤치프레스</td><td>② DTW 짝짓기</td><td class="num">1.00</td><td class="num">–</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.20</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (1번째)</td><td>벤치프레스</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">–</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.20</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (5번째)</td><td>스쿼트</td><td>① 프레임 전체 DTW</td><td class="num">1.00</td><td class="num">–</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (5번째)</td><td>스쿼트</td><td>② DTW 짝짓기</td><td class="num">1.00</td><td class="num">–</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.10</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (5번째)</td><td>스쿼트</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">–</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.10</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (5번째)</td><td>데드리프트</td><td>① 프레임 전체 DTW</td><td class="num">1.00</td><td class="num">–</td><td class="num">0.99</td><td class="num">0.35</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (5번째)</td><td>데드리프트</td><td>② DTW 짝짓기</td><td class="num">1.00</td><td class="num">–</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (5번째)</td><td>데드리프트</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">–</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (5번째)</td><td>벤치프레스</td><td>① 프레임 전체 DTW</td><td class="num">1.00</td><td class="num">–</td><td class="num">1.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (5번째)</td><td>벤치프레스</td><td>② DTW 짝짓기</td><td class="num">1.00</td><td class="num">–</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.10</td><td class="num">0.00</td></tr>
+<tr><td>얕음 70% (5번째)</td><td>벤치프레스</td><td>④ CP-DTW</td><td class="num">1.00</td><td class="num">–</td><td class="num">0.99</td><td class="num">0.00</td><td class="num">0.10</td><td class="num">0.00</td></tr>
+</table>
+<h3>B6 문턱 민감도 (dev, 39조건 × 3종목 × 10시드)</h3>
+<ul><li>반복 판정 정확도는 12 설정 모두 0.969–0.977 (기본 0.975).</li><li>반환점 문턱(<code>v_peak</code>, <code>wall_ratio</code>)은 판정이 바뀐 클립 0.00, 정지 속도 <code>v_low</code> 는 +30% 에서 0.10 으로 가장 민감하다 (느린 바닥이 반환점에서 정지로 바뀜).</li><li>빠르기 문턱(<code>rate_ok</code>, <code>dwell_tol_s</code>)은 검출과 허위 판정을 맞바꾼다 (검출 0.87–0.97, 허위 빠르기 0.06–0.20 개/클립).</li></ul>
+<h4>표 B6-1. 문턱 하나씩 ±30% (dev 10시드, 잡음 없는 판정 조건 39개 × 3종목, CP-DTW)</h4>
+<table><tr><th>문턱</th><th>값</th><th>판정 구성이 바뀐 클립</th><th>반복 판정 정확도</th><th>판정 구성 일치율</th><th>빠르기 검출</th><th>자세 검출</th><th>정지 누락 검출</th><th>허위 누락·추가</th><th>허위 빠르기</th><th>허위 자세</th><th></th></tr>
+<tr><td>기본값</td><td></td><td class="num">–</td><td class="num">0.975</td><td class="num">0.76</td><td class="num">0.95</td><td class="num">0.96</td><td class="num">0.98</td><td class="num">0.04</td><td class="num">0.12</td><td class="num">0.28</td><td></td></tr>
+<tr><td>동작으로 인정하는 속도 v_peak</td><td class="num">−30% (0.35)</td><td class="num">0.00</td><td class="num">0.975</td><td class="num">0.76</td><td class="num">0.95</td><td class="num">0.96</td><td class="num">0.98</td><td class="num">0.04</td><td class="num">0.12</td><td class="num">0.28</td><td></td></tr>
+<tr><td>동작으로 인정하는 속도 v_peak</td><td class="num">+30% (0.65)</td><td class="num">0.00</td><td class="num">0.974</td><td class="num">0.76</td><td class="num">0.95</td><td class="num">0.96</td><td class="num">0.98</td><td class="num">0.05</td><td class="num">0.12</td><td class="num">0.28</td><td></td></tr>
+<tr><td>느린 쪽 동작의 인정 비율 wall_ratio</td><td class="num">−30% (0.42)</td><td class="num">0.00</td><td class="num">0.975</td><td class="num">0.76</td><td class="num">0.95</td><td class="num">0.96</td><td class="num">0.98</td><td class="num">0.04</td><td class="num">0.12</td><td class="num">0.28</td><td></td></tr>
+<tr><td>느린 쪽 동작의 인정 비율 wall_ratio</td><td class="num">+30% (0.78)</td><td class="num">0.00</td><td class="num">0.974</td><td class="num">0.76</td><td class="num">0.95</td><td class="num">0.96</td><td class="num">0.98</td><td class="num">0.05</td><td class="num">0.12</td><td class="num">0.28</td><td></td></tr>
+<tr><td>정지로 보는 속도 v_low</td><td class="num">−30% (0.105)</td><td class="num">0.07</td><td class="num">0.975</td><td class="num">0.75</td><td class="num">0.95</td><td class="num">0.96</td><td class="num">1.00</td><td class="num">0.04</td><td class="num">0.11</td><td class="num">0.28</td><td></td></tr>
+<tr><td>정지로 보는 속도 v_low</td><td class="num">+30% (0.195)</td><td class="num">0.10</td><td class="num">0.972</td><td class="num">0.73</td><td class="num">0.91</td><td class="num">0.96</td><td class="num">1.00</td><td class="num">0.06</td><td class="num">0.12</td><td class="num">0.30</td><td><b>크게 움직임</b></td></tr>
+<tr><td>정지로 보는 최소 길이 pause_min_s (s)</td><td class="num">−30% (0.245)</td><td class="num">0.02</td><td class="num">0.975</td><td class="num">0.78</td><td class="num">0.95</td><td class="num">0.96</td><td class="num">0.98</td><td class="num">0.06</td><td class="num">0.11</td><td class="num">0.27</td><td></td></tr>
+<tr><td>정지로 보는 최소 길이 pause_min_s (s)</td><td class="num">+30% (0.455)</td><td class="num">0.02</td><td class="num">0.974</td><td class="num">0.75</td><td class="num">0.95</td><td class="num">0.96</td><td class="num">1.00</td><td class="num">0.01</td><td class="num">0.12</td><td class="num">0.26</td><td></td></tr>
+<tr><td>느림 · 빠름 비율 rate_ok</td><td class="num">−30% ([0.86, 1.175])</td><td class="num">0.04</td><td class="num">0.972</td><td class="num">0.73</td><td class="num">0.97</td><td class="num">0.96</td><td class="num">0.98</td><td class="num">0.04</td><td class="num">0.16</td><td class="num">0.28</td><td></td></tr>
+<tr><td>느림 · 빠름 비율 rate_ok</td><td class="num">+30% ([0.74, 1.325])</td><td class="num">0.06</td><td class="num">0.976</td><td class="num">0.76</td><td class="num">0.87</td><td class="num">0.96</td><td class="num">0.98</td><td class="num">0.04</td><td class="num">0.06</td><td class="num">0.28</td><td></td></tr>
+<tr><td>판정하지 않는 길이 차이 dwell_tol_s (s)</td><td class="num">−30% (0.105)</td><td class="num">0.07</td><td class="num">0.969</td><td class="num">0.71</td><td class="num">0.96</td><td class="num">0.96</td><td class="num">0.98</td><td class="num">0.04</td><td class="num">0.20</td><td class="num">0.28</td><td></td></tr>
+<tr><td>판정하지 않는 길이 차이 dwell_tol_s (s)</td><td class="num">+30% (0.195)</td><td class="num">0.05</td><td class="num">0.977</td><td class="num">0.77</td><td class="num">0.92</td><td class="num">0.96</td><td class="num">0.98</td><td class="num">0.04</td><td class="num">0.07</td><td class="num">0.28</td><td></td></tr>
+</table>
+<h4>표 B6-2. 판정이 가장 많이 바뀐 조건 (판정 구성이 바뀐 클립 비율, 상위 4개)</h4>
+<table><tr><th>문턱</th><th>방향</th><th>조건</th></tr>
+<tr><td>동작으로 인정하는 속도 v_peak</td><td class="num">−30%</td><td class="num">–</td></tr>
+<tr><td>동작으로 인정하는 속도 v_peak</td><td class="num">+30%</td><td>SUB40 0.10</td></tr>
+<tr><td>느린 쪽 동작의 인정 비율 wall_ratio</td><td class="num">−30%</td><td class="num">–</td></tr>
+<tr><td>느린 쪽 동작의 인정 비율 wall_ratio</td><td class="num">+30%</td><td>SUB40 0.10</td></tr>
+<tr><td>정지로 보는 속도 v_low</td><td class="num">−30%</td><td>SUB70 0.30, T20 0.27, H70 0.20, K40 0.17</td></tr>
+<tr><td>정지로 보는 속도 v_low</td><td class="num">+30%</td><td>T20 0.50, TP 0.47, SUB70 0.40, SUB40 0.23</td></tr>
+<tr><td>정지로 보는 최소 길이 pause_min_s (s)</td><td class="num">−30%</td><td>K40 0.73, SUB70 0.13, T20 0.03, F08 0.03</td></tr>
+<tr><td>정지로 보는 최소 길이 pause_min_s (s)</td><td class="num">+30%</td><td>K40 0.27, V-X10 0.07, T12 0.07, F08 0.07</td></tr>
+<tr><td>느림 · 빠름 비율 rate_ok</td><td class="num">−30%</td><td>SUB70 0.30, K25 0.17, K15 0.17, T20 0.13</td></tr>
+<tr><td>느림 · 빠름 비율 rate_ok</td><td class="num">+30%</td><td>SUB70 0.37, F08 0.30, T12 0.27, K15 0.27</td></tr>
+<tr><td>판정하지 않는 길이 차이 dwell_tol_s (s)</td><td class="num">−30%</td><td>F08 0.23, SUB70 0.20, TP 0.17, T20 0.17</td></tr>
+<tr><td>판정하지 않는 길이 차이 dwell_tol_s (s)</td><td class="num">+30%</td><td>SUB40 0.27, SUB70 0.23, F08 0.17, TP 0.13</td></tr>
+</table>
+<h3>B7 11월 자세 평가 다시 재기 (23조건, 1,680쌍, 4방법)</h3>
+<ul><li>상체 숙임 90% 크기 10.0° (11월 10° 이하), 무릎 모임 9.1° (11월 20° 까지 미도달), 원인 부위 적중 1.00, 각도 오차 0.4–2.4°.</li><li>오류 없는 구간 지적률 0.006 (11월 0.002). 오류 없는 클립의 허위 자세 스쿼트 0.10, 벤치 0.20 개/클립. dev 에서 <code>tau_gain</code> · <code>min_label_frac</code> 을 올려 보았으나, 허위 판정을 반으로 줄이면 데드리프트 상체 숙임 90% 크기가 11° → 14–17° 로 커져 유지했다.</li><li>허용치 자동 추정을 끄면 검출률 0.81 → 0.70, 90% 크기 10.0° → 18.6° (대신 허위 자세 0.10 → 0.00). 주요 뼈 가중치를 끄면 벤치 10° 검출 0.69 → 0.07, 잡음에서 허위 자세 0.30 → 0.80 개/클립.</li><li>11월의 "팔 올림은 일부러 지적하지 않음"은 생성기가 팔을 긴 축으로 돌린 탓이었다 (40° 에서 손이 4 cm). 몸 좌우축으로 올리면 모든 방법이 20° 부터 지적하고, 정렬 · 구간 판정은 흔들리지 않는다.</li></ul>
+<h4>표 B7-1 (스쿼트). 자세 오류 크기 단계: 칸마다 검출률 (오류 구간 중 지적된 비율), 원인 부위 적중률, 각도 오차 (°). 오류 없음 행은 허위 자세 판정 개/클립</h4>
+<table><tr><th>조건</th><th>CP-DTW (서비스 설정) 검출</th><th>부위</th><th>각도 오차</th><th>τ 고정 (자동 추정 끔) 검출</th><th>부위</th><th>각도 오차</th><th>뼈 가중치 끔 (모두 1) 검출</th><th>부위</th><th>각도 오차</th><th>① 프레임 전체 DTW 검출</th><th>부위</th><th>각도 오차</th></tr>
+<tr><td>오류 없음</td><td class="num">0.10</td><td></td><td></td><td class="num">0.00</td><td></td><td></td><td class="num">0.40</td><td></td><td></td><td class="num">0.00</td><td></td><td></td></tr>
+<tr><td>가동 범위 90%</td><td class="num">0.59</td><td class="num">1.00</td><td class="num">1.8</td><td class="num">0.45</td><td class="num">1.00</td><td class="num">1.6</td><td class="num">0.60</td><td class="num">1.00</td><td class="num">1.8</td><td class="num">0.28</td><td class="num">0.96</td><td class="num">2.4</td></tr>
+<tr><td>가동 범위 80%</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.1</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.1</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">1.8</td><td class="num">0.66</td><td class="num">1.00</td><td class="num">4.4</td></tr>
+<tr><td>가동 범위 70%</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.2</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.2</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.1</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">4.1</td></tr>
+<tr><td>가동 범위 60%</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.4</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.4</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.9</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">3.9</td></tr>
+<tr><td>주요 뼈 10°</td><td class="num">0.90</td><td class="num">1.00</td><td class="num">0.4</td><td class="num">0.29</td><td class="num">1.00</td><td class="num">0.7</td><td class="num">1.00</td><td class="num">0.97</td><td class="num">0.4</td><td class="num">0.89</td><td class="num">1.00</td><td class="num">0.4</td></tr>
+<tr><td>주요 뼈 20°</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.4</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.4</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.4</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.5</td></tr>
+<tr><td>주요 뼈 30°</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.4</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.4</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.5</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.5</td></tr>
+<tr><td>상체 숙임 45°</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.4</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.4</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.6</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.6</td></tr>
+<tr><td>무릎 모임 5°</td><td class="num">0.45</td><td class="num">1.00</td><td class="num">1.1</td><td class="num">0.05</td><td class="num">1.00</td><td class="num">2.6</td><td class="num">0.20</td><td class="num">1.00</td><td class="num">1.8</td><td class="num">0.43</td><td class="num">1.00</td><td class="num">0.5</td></tr>
+<tr><td>무릎 모임 10°</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.6</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.6</td><td class="num">0.92</td><td class="num">1.00</td><td class="num">0.6</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.7</td></tr>
+<tr><td>무릎 모임 15°</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.5</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.5</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.6</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.9</td></tr>
+<tr><td>무릎 모임 20°</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.6</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.6</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.7</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.6</td></tr>
+<tr><td>팔 올림 20° (지적 안 할 것)</td><td class="num">0.99</td><td class="num">0.87</td><td class="num">–</td><td class="num">0.57</td><td class="num">0.84</td><td class="num">–</td><td class="num">1.00</td><td class="num">0.88</td><td class="num">–</td><td class="num">0.97</td><td class="num">0.84</td><td class="num">–</td></tr>
+<tr><td>팔 올림 40° (지적 안 할 것)</td><td class="num">1.00</td><td class="num">0.96</td><td class="num">–</td><td class="num">1.00</td><td class="num">0.96</td><td class="num">–</td><td class="num">1.00</td><td class="num">0.96</td><td class="num">–</td><td class="num">1.00</td><td class="num">0.95</td><td class="num">–</td></tr>
+</table>
+<h4>표 B7-1 (데드리프트). 자세 오류 크기 단계: 칸마다 검출률 (오류 구간 중 지적된 비율), 원인 부위 적중률, 각도 오차 (°). 오류 없음 행은 허위 자세 판정 개/클립</h4>
+<table><tr><th>조건</th><th>CP-DTW (서비스 설정) 검출</th><th>부위</th><th>각도 오차</th><th>τ 고정 (자동 추정 끔) 검출</th><th>부위</th><th>각도 오차</th><th>뼈 가중치 끔 (모두 1) 검출</th><th>부위</th><th>각도 오차</th><th>① 프레임 전체 DTW 검출</th><th>부위</th><th>각도 오차</th></tr>
+<tr><td>오류 없음</td><td class="num">0.00</td><td></td><td></td><td class="num">0.00</td><td></td><td></td><td class="num">0.00</td><td></td><td></td><td class="num">0.00</td><td></td><td></td></tr>
+<tr><td>가동 범위 90%</td><td class="num">0.47</td><td class="num">1.00</td><td class="num">1.3</td><td class="num">0.23</td><td class="num">1.00</td><td class="num">1.6</td><td class="num">0.38</td><td class="num">1.00</td><td class="num">1.2</td><td class="num">0.08</td><td class="num">1.00</td><td class="num">2.9</td></tr>
+<tr><td>가동 범위 80%</td><td class="num">0.75</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">0.75</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">0.75</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">1.5</td></tr>
+<tr><td>가동 범위 70%</td><td class="num">0.75</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">0.75</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">0.75</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">1.5</td></tr>
+<tr><td>가동 범위 60%</td><td class="num">0.75</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">0.75</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">0.75</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">1.5</td></tr>
+<tr><td>주요 뼈 10°</td><td class="num">0.91</td><td class="num">0.91</td><td class="num">1.5</td><td class="num">0.14</td><td class="num">1.00</td><td class="num">2.5</td><td class="num">1.00</td><td class="num">0.89</td><td class="num">1.5</td><td class="num">0.85</td><td class="num">1.00</td><td class="num">1.4</td></tr>
+<tr><td>주요 뼈 20°</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.5</td></tr>
+<tr><td>주요 뼈 30°</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.6</td></tr>
+<tr><td>상체 숙임 45°</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.5</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.4</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.7</td></tr>
+</table>
+<h4>표 B7-1 (벤치프레스). 자세 오류 크기 단계: 칸마다 검출률 (오류 구간 중 지적된 비율), 원인 부위 적중률, 각도 오차 (°). 오류 없음 행은 허위 자세 판정 개/클립</h4>
+<table><tr><th>조건</th><th>CP-DTW (서비스 설정) 검출</th><th>부위</th><th>각도 오차</th><th>τ 고정 (자동 추정 끔) 검출</th><th>부위</th><th>각도 오차</th><th>뼈 가중치 끔 (모두 1) 검출</th><th>부위</th><th>각도 오차</th><th>① 프레임 전체 DTW 검출</th><th>부위</th><th>각도 오차</th></tr>
+<tr><td>오류 없음</td><td class="num">0.20</td><td></td><td></td><td class="num">0.00</td><td></td><td></td><td class="num">0.00</td><td></td><td></td><td class="num">0.00</td><td></td><td></td></tr>
+<tr><td>가동 범위 90%</td><td class="num">0.51</td><td class="num">1.00</td><td class="num">2.0</td><td class="num">0.22</td><td class="num">1.00</td><td class="num">2.7</td><td class="num">0.06</td><td class="num">1.00</td><td class="num">4.9</td><td class="num">0.40</td><td class="num">0.47</td><td class="num">2.9</td></tr>
+<tr><td>가동 범위 80%</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.3</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.3</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.3</td><td class="num">0.67</td><td class="num">0.84</td><td class="num">3.9</td></tr>
+<tr><td>가동 범위 70%</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.3</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.3</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.3</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">3.9</td></tr>
+<tr><td>가동 범위 60%</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.4</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.4</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">2.4</td><td class="num">0.67</td><td class="num">1.00</td><td class="num">4.0</td></tr>
+<tr><td>주요 뼈 10°</td><td class="num">0.69</td><td class="num">1.00</td><td class="num">1.9</td><td class="num">0.25</td><td class="num">1.00</td><td class="num">3.3</td><td class="num">0.07</td><td class="num">1.00</td><td class="num">5.5</td><td class="num">0.45</td><td class="num">1.00</td><td class="num">1.5</td></tr>
+<tr><td>주요 뼈 20°</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.8</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.8</td><td class="num">0.95</td><td class="num">1.00</td><td class="num">1.7</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.6</td></tr>
+<tr><td>주요 뼈 30°</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.8</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.8</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.8</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">1.6</td></tr>
+</table>
+<h4>표 B7-2. 구성 요소를 껐을 때 (11월 [Table 22] 의 τ · 뼈 항목을 현재 엔진으로). 잡음 없는 조건, test 20시드</h4>
+<table><tr><th>방법</th><th>자세 검출률 (팔 올림 빼고)</th><th>자세 검출률 (팔 올림 포함, 11월 정의)</th><th>팔 올림 지적률</th><th>오류 없는 구간 지적률</th><th>오류 없음 허위 자세 (개/클립)</th><th>검출 90% 최소 크기: 스쿼트 주요 뼈 (°)</th><th>데드리프트 (°)</th><th>벤치프레스 (°)</th><th>스쿼트 무릎 모임 (°)</th></tr>
+<tr><td>CP-DTW (서비스 설정)</td><td class="num">0.81</td><td class="num">0.82</td><td class="num">0.99</td><td class="num">0.006</td><td class="num">0.10</td><td class="num">10.00</td><td class="num">9.91</td><td class="num">16.80</td><td class="num">9.09</td></tr>
+<tr><td>τ 고정 (자동 추정 끔)</td><td class="num">0.70</td><td class="num">0.71</td><td class="num">0.79</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">18.60</td><td class="num">18.83</td><td class="num">18.67</td><td class="num">9.47</td></tr>
+<tr><td>뼈 가중치 끔 (모두 1)</td><td class="num">0.76</td><td class="num">0.77</td><td class="num">1.00</td><td class="num">0.015</td><td class="num">0.13</td><td class="num">9.00</td><td class="num">9.00</td><td class="num">19.43</td><td class="num">9.86</td></tr>
+<tr><td>① 프레임 전체 DTW</td><td class="num">0.75</td><td class="num">0.77</td><td class="num">0.99</td><td class="num">0.000</td><td class="num">0.00</td><td class="num">11.11</td><td class="num">13.48</td><td class="num">18.18</td><td class="num">9.12</td></tr>
+</table>
+<h4>표 B7-3. 실험 2 의 잡음 조건(+n)에서 τ 자동 추정이 하는 일. 검출률 (오류 없음은 허위 자세 개/클립), 오류 없는 구간 지적률</h4>
+<table><tr><th>조건</th><th>방법</th><th>잡음 없음</th><th>잡음 있음</th><th>지적률: 잡음 없음</th><th>지적률: 잡음 있음</th></tr>
+<tr><td>오류 없음</td><td>CP-DTW (서비스 설정)</td><td class="num">0.10</td><td class="num">0.30</td><td class="num">–</td><td class="num">–</td></tr>
+<tr><td>오류 없음</td><td>τ 고정 (자동 추정 끔)</td><td class="num">0.00</td><td class="num">0.05</td><td class="num">–</td><td class="num">–</td></tr>
+<tr><td>오류 없음</td><td>뼈 가중치 끔 (모두 1)</td><td class="num">0.13</td><td class="num">0.80</td><td class="num">–</td><td class="num">–</td></tr>
+<tr><td>오류 없음</td><td>① 프레임 전체 DTW</td><td class="num">0.00</td><td class="num">0.05</td><td class="num">–</td><td class="num">–</td></tr>
+<tr><td>가동 범위 70%</td><td>CP-DTW (서비스 설정)</td><td class="num">0.69</td><td class="num">0.70</td><td class="num">0.007</td><td class="num">0.018</td></tr>
+<tr><td>가동 범위 70%</td><td>τ 고정 (자동 추정 끔)</td><td class="num">0.69</td><td class="num">0.70</td><td class="num">0.000</td><td class="num">0.004</td></tr>
+<tr><td>가동 범위 70%</td><td>뼈 가중치 끔 (모두 1)</td><td class="num">0.69</td><td class="num">0.67</td><td class="num">0.012</td><td class="num">0.049</td></tr>
+<tr><td>가동 범위 70%</td><td>① 프레임 전체 DTW</td><td class="num">0.67</td><td class="num">0.67</td><td class="num">0.000</td><td class="num">0.000</td></tr>
+<tr><td>주요 뼈 20°</td><td>CP-DTW (서비스 설정)</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.005</td><td class="num">0.015</td></tr>
+<tr><td>주요 뼈 20°</td><td>τ 고정 (자동 추정 끔)</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.000</td><td class="num">0.003</td></tr>
+<tr><td>주요 뼈 20°</td><td>뼈 가중치 끔 (모두 1)</td><td class="num">0.98</td><td class="num">0.95</td><td class="num">0.008</td><td class="num">0.036</td></tr>
+<tr><td>주요 뼈 20°</td><td>① 프레임 전체 DTW</td><td class="num">1.00</td><td class="num">1.00</td><td class="num">0.000</td><td class="num">0.000</td></tr>
+</table>
+<h3>최종 재실행이 일지 값과 다른 곳</h3>
+<p>실험마다 그 실험의 일지 값은 당시 엔진으로 잰 것이다. 최종 엔진(수정 1–6)으로 모든 트랙을 다시 돌려 비교했다 (<code>python -m eval.final_diff</code>, test, 평균이 0.01 / 0.05 개 이상 움직인 칸).</p>
+<ul><li>실험 1 (B1), 실험 2, B5, B7: 움직인 값이 없다 (실험 1 스쿼트의 판정 구성 일치율 0.91 → 0.93 뿐).</li><li>B2: 데드리프트 바닥 정지(Z)가 '느림'에서 '추가 정지'가 되어(수정 5) 판정 구성 일치율이 0.13 → 0.38 로 올랐다.</li><li>B4: 스쿼트 굿모닝 40° 가 '누락만'에서 '대체'가 되어(수정 6) 스쿼트의 반복 판정 정확도 0.90 → 0.95, 허위 누락 · 추가 0.25 → 0.00 이다.</li><li>B3: 위 B3 절의 마지막 항목 (수정 5 의 잡음 1.0 cm 교환).</li></ul>
+<h3>다시 돌리는 법</h3>
+<ul><li>트랙마다 <code>.venv\Scripts\python run.py --track 1 --tag FINAL</code> (2, b2, b3a, b3b, b4, b5 도 같이). b7 은 <code>--tag B7</code> 결과를 <code>results/FINAL/</code> 로 복사한다.</li><li>표: <code>BTAB_DIR=FINAL</code> 을 두고 <code>python -m eval.btab B1</code> (B2 … B7). B6 은 <code>results/B6/</code> 를 그대로 읽는다.</li><li>일지 값과의 비교: <code>python -m eval.final_diff</code>.</li><li>이 장을 <code>report/report.html</code> 에 넣기: <code>python report.py</code> (<code>report_b.fragment()</code> 가 이 파일을 읽는다).</li></ul>
+<h2>8. 다시 돌리는 법</h2>
+<pre><code>cd experiment
+.venv\Scripts\python check_setup.py                       # 생성기 검증
+.venv\Scripts\python run.py --track 1 --tag after --jobs 10   # 810쌍, 약 4분
+.venv\Scripts\python run.py --track 2 --tag after --jobs 10   # 1,440쌍, 약 2분
+.venv\Scripts\python report.py                            # results/before, results/after → report/report.html</code></pre>
+<p class="meta">수정 전 결과(<code>results/before/</code>)는 수정 전 엔진으로 만든 것이라 지금 코드로는 다시 만들 수 없다. 엔진 변경은 커밋하지 않은 작업 트리 상태다.</p>
+
+</main></body></html>

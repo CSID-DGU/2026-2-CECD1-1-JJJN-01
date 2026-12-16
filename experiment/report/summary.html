@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CP-DTW 검증 B1–B7 결과 정리 — 의미 있는 것과 아닌 것</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --bg:#f6f7fa; --card:#ffffff; --ink:#191919; --sub:#5f6672; --line:#dfe4ec; --head:#eef1f6;
+  --m1:#f47230; --m2:#00b894; --m3:#f2a600; --m4:#257de0;      /* ① ② ③ ④ */
+  --tau:#ee7fac; --w1:#6a4ce2;                                   /* τ 고정, 뼈 가중치 끔 */
+  --before:#9a9a9a; --band:#eaf2ff; --grid:#e9ecf1;
+  --s250:#84b9f3; --s400:#338ced; --s550:#1b64be; --s650:#0f4a96;
+  --ok-bg:#e8f6ec; --ok-ink:#0b5d1e; --cond-bg:#fff4dc; --cond-ink:#6b4500; --no-bg:#eef0f3; --no-ink:#454b55;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --bg:#121212; --card:#191919; --ink:#efefef; --sub:#9c9c9c; --line:#333; --head:#232323;
+    --m1:#e76624; --m2:#00a888; --m3:#d28e05; --m4:#338ced; --tau:#e24d8b; --w1:#9887ef;
+    --before:#7a7a7a; --band:#1d2a3a; --grid:#2a2a2a;
+    --s250:#1757ac; --s400:#2370cd; --s550:#519ced; --s650:#9dc8f7;
+    --ok-bg:#163a20; --ok-ink:#b9e8c4; --cond-bg:#3a2e12; --cond-ink:#f3dca2; --no-bg:#262626; --no-ink:#c9c9c9;
+  }
+}
+* { box-sizing:border-box; }
+body { margin:0; }
+.viz-root { background:var(--bg); color:var(--ink); line-height:1.65; font-size:15px; min-height:100vh;
+  font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif; }
+main { max-width:1000px; margin:0 auto; padding:36px 22px 80px; }
+h1 { font-size:26px; margin:0 0 4px; letter-spacing:-0.3px; }
+h2 { font-size:20px; margin:42px 0 10px; padding-top:16px; border-top:1px solid var(--line); }
+h3 { font-size:16px; margin:22px 0 6px; }
+p { margin:8px 0; } ul { margin:6px 0; padding-left:22px; } li { margin:4px 0; }
+.meta { color:var(--sub); font-size:13px; }
+.lead { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--m4); border-radius:8px;
+  padding:14px 18px; margin:18px 0; font-size:15.5px; }
+.lead b { font-weight:700; }
+table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); margin:10px 0 12px; font-size:13.5px; }
+th,td { padding:7px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+th { background:var(--head); font-weight:600; }
+td.num,th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.tag { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; font-weight:600; white-space:nowrap; }
+.t-ok { background:var(--ok-bg); color:var(--ok-ink); }
+.t-cond { background:var(--cond-bg); color:var(--cond-ink); }
+.t-no { background:var(--no-bg); color:var(--no-ink); }
+.fig { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px 10px; margin:14px 0; }
+.fig h3 { margin:0 0 2px; }
+.fig .q { color:var(--sub); font-size:13px; margin:0 0 8px; }
+.fig .cap { color:var(--sub); font-size:13px; margin:8px 2px 2px; }
+.fig .cap b { color:var(--ink); }
+.legend { display:flex; flex-wrap:wrap; gap:6px 16px; font-size:13px; margin:2px 0 4px; }
+.legend span { display:inline-flex; align-items:center; gap:6px; }
+.sw { width:12px; height:12px; border-radius:3px; display:inline-block; }
+.sw.dot { border-radius:50%; }
+.sw.hollow { background:transparent !important; border:2px solid var(--before); border-radius:50%; }
+svg { display:block; width:100%; height:auto; overflow:visible; }
+svg text { fill:var(--ink); font-size:12px; font-family:inherit; }
+svg .ax { fill:var(--sub); font-size:11.5px; }
+svg .grid { stroke:var(--grid); stroke-width:1; }
+svg .base { stroke:var(--sub); stroke-width:1; }
+svg .hit { fill:transparent; cursor:default; }
+details { margin:6px 0 2px; font-size:13px; }
+details summary { cursor:pointer; color:var(--sub); }
+details table { font-size:12.5px; }
+.note { background:var(--cond-bg); color:var(--cond-ink); border-radius:8px; padding:10px 14px; margin:12px 0; font-size:14px; }
+#tip { position:fixed; pointer-events:none; background:var(--ink); color:var(--card); font-size:12.5px; padding:5px 9px;
+  border-radius:6px; opacity:0; transition:opacity .08s; z-index:10; white-space:nowrap; }
+.grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+@media (max-width:760px) { .grid2 { grid-template-columns:1fr; } table { display:block; overflow-x:auto; } }
+@media (forced-colors: active) { .sw { border:1px solid CanvasText; } }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<main>
+<h1>CP-DTW 검증 B1–B7 결과 정리</h1>
+<p class="meta">2026-12-15 · 팀 내부 공유 · 최종 엔진(수정 1–6), 합성 생성기 test 시드 20개 · 근거: <code>experiment/logs/FINAL.md</code>,
+실험별 일지 <code>logs/B1–B7.md</code>, 실측 잡음 <code>python -m eval.real_noise</code></p>
+
+<div class="lead">
+<b>한 줄 결론.</b> 이번 합성 검증에서 <b>CP-DTW만의 우위는 '반복 횟수가 다를 때'에만 보이고, 그것도 우리가 정한 정답 약속에 기댄다.</b>
+약속에 기대지 않고 확실한 것은 두 가지다. 하나, <b>체크포인트로 판정하는 방법(②–④)이 선행 기술 방식(①)보다 낫다.</b>
+둘, <b>실험이 엔진 결함 6건을 찾아 고쳤다.</b> 자세 검출은 서비스에 쓸 만하지만 그 공은 정렬이 아니라 허용치 자동 추정과 뼈 가중치에 있다.
+</div>
+
+<p>방법 이름: <b>①</b> 프레임 전체 DTW (선행 기술 방식, 외부 기준선) · <b>②</b> DTW 짝짓기 · <b>③</b> CP-DTW − 방문 순번 · <b>④</b> CP-DTW (서비스).
+②–④는 독립된 경쟁 방법이 아니라 CP-DTW를 한 단계씩 떼어 낸 <b>구성 요소 분해</b>다. ②는 CP-DTW의 판정을 그대로 쓰고 체크포인트 짝짓기만 프레임 DTW 경로로 한다 (예전 이름 "일반 DTW").
+그래서 ① → ②는 체크포인트 판정의 효과, ② → ④는 짝짓기 방법만의 효과다.
+분류는 세 단계다: <span class="tag t-ok">의미 있음</span> <span class="tag t-cond">조건부</span> <span class="tag t-no">큰 의미 없음</span>.
+'의미'는 두 관점으로 따로 본다: <b>CP-DTW 우위의 근거인가</b>, <b>서비스가 제대로 동작한다는 근거인가</b>.</p>
+
+<h2>1. 한눈에 보는 분류</h2>
+<table>
+<thead><tr><th>결과</th><th>분류</th><th>CP-DTW 우위 근거</th><th>서비스 동작 근거</th><th>그림</th></tr></thead>
+<tbody>
+<tr><td>체크포인트 판정이 ①보다 낫다: 정지 누락을 잡고, 횟수가 달라도 근거 없는 지적을 안 낸다</td><td><span class="tag t-ok">의미 있음</span></td><td>△ ①에 대해서만. ②도 같은 값</td><td>✓</td><td>1</td></tr>
+<tr><td>엔진 결함 6건 발견 · 수정</td><td><span class="tag t-ok">의미 있음</span></td><td>✗ ②–④ 모두 같이 좋아짐</td><td>✓ 같은 생성기 안에서만 확인</td><td>2</td></tr>
+<tr><td>자세 검출: 9–10° 오류를 90% 검출, 원인 부위 적중 1.00</td><td><span class="tag t-ok">의미 있음</span></td><td>✗ ①도 9–13°</td><td>✓ 허용치 자동 추정 · 뼈 가중치의 공</td><td>3</td></tr>
+<tr><td>약점: 오류 없는 클립에도 자세 지적 0.10–0.20개</td><td><span class="tag t-ok">의미 있음</span></td><td>✗ (정렬과 무관)</td><td>✓ (약점)</td><td>3</td></tr>
+<tr><td>횟수가 다를 때 사다리 ① 0.53 → ② 0.69 → ③ 0.74 → ④ 1.00</td><td><span class="tag t-cond">조건부</span></td><td>△ 순서 약속 기준</td><td>△</td><td>4</td></tr>
+<tr><td>7회 중 얕은 반복을 ④는 비교, ②·③은 '추가'로 뗌</td><td><span class="tag t-cond">조건부</span></td><td>△ '얕은 반복도 비교' 정책 기준. ①도 비교함</td><td>△</td><td>4</td></tr>
+<tr><td>잡음 1.0 cm에서 같은 횟수 비교가 ①에 뒤짐 (0.77 대 0.92)</td><td><span class="tag t-cond">조건부</span></td><td>✗ (약점)</td><td>△ 실측 클립 1개는 0.5 cm 단계 아래</td><td>5, 6</td></tr>
+<tr><td>대체 판정은 6칸 중 3칸</td><td><span class="tag t-cond">조건부</span></td><td>△ 움직임 방향이 다른 대체 동작에서만</td><td>△</td><td>표</td></tr>
+<tr><td>같은 횟수, 한 번 안의 위상 역전, 빠르기 곡선, 템포 보정, 문턱 ±30%, 팔 올림, Table 19 값</td><td><span class="tag t-no">큰 의미 없음</span></td><td>✗</td><td>– (3절 표)</td><td>표</td></tr>
+</tbody>
+</table>
+<p class="meta">✓ 근거임 · △ 조건이 붙음 · ✗ 근거 아님. 표의 기호는 색 없이도 읽히도록 썼다.</p>
+
+<h2>2. 의미 있는 결과</h2>
+
+<div class="fig" id="f2">
+<h3>그림 1. 체크포인트 판정이 선행 기술 방식(①)보다 나은 곳</h3>
+<p class="q">왼쪽은 코치만 바닥에서 멈췄을 때, 그 '정지 누락'을 낸 비율이다 (B4-2, 120쌍). 오른쪽은 횟수가 다를 때 근거 없는 자세 · 빠르기 지적의 수다 (B3-1, 잡음 없음).</p>
+<div class="legend" id="lg2"></div>
+<div class="grid2"><div id="c2a"></div><div id="c2b"></div></div>
+<p class="cap"><b>읽기.</b> ①은 모든 프레임을 짝지으므로 정지 길이 차이를 낼 자리가 없고, 남는 반복도 옆 반복에 떠넘겨 클립당 7개의 근거 없는 지적을 낸다.
+②–④는 체크포인트 판정을 공유해서 값이 같다. 그래서 이 그림은 <b>'체크포인트 판정 &gt; ①'의 근거이지, 'CP-DTW 정렬이 DTW 정렬보다 낫다'의 근거는 아니다.</b>
+오른쪽에서 누락 · 추가 판정은 뺐다. ②·③의 허위 누락 · 추가(0.95개/클립)는 어느 반복이 남는지에 대한 약속에 따라 달라지기 때문이다.</p>
+<details><summary>표로 보기</summary><div id="t2"></div></details>
+</div>
+
+<div class="fig" id="f3">
+<h3>그림 2. 엔진 수정 6건: 결함이 드러난 조건에서 수정 전 → 후 (CP-DTW, test 20시드)</h3>
+<p class="q">줄마다 지표가 다르지만 모두 0–1 비율이고, 오른쪽이 좋은 쪽이다. 수정 3은 종목마다 따로 그렸다.</p>
+<div class="legend"><span><i class="sw hollow"></i>수정 전</span><span><i class="sw dot" style="background:var(--m4)"></i>수정 후</span></div>
+<div id="c3"></div>
+<p class="cap"><b>읽기.</b> 다섯 건은 결함 조건에서 분명히 좋아졌고, 다른 조건의 값은 거의 그대로였다 (반복 판정 차이 0.01 이하).
+<b>수정 3은 스쿼트만 좋아졌다.</b> 데드리프트 · 벤치는 반복 판정이 그대로이고 허위 '느림'이 늘었다 (데드리프트 2.68 → 5.96개/클립). dev에서 중간값을 시험했지만 더 나은 값이 없어 그대로 두었다.
+수정 5도 1.0 cm 잡음에서 허위 '느림' 일부를 허위 '누락 · 추가'로 바꾼다. 허위 판정 총수는 같다.<br>
+<b>한계.</b> 결함을 찾은 곳도, 문턱을 고른 dev 시드도 같은 생성기(종목당 코치 동작 1개)다. test 시드의 개선은 '시드가 바뀌어도 된다'까지만 보여 준다. 다른 사람 · 다른 동작에서도 되는지는 보여 주지 못한다.
+수정한 조건이 좋아지는 것은 당연하다. 이 그림에서 볼 것은 '다른 곳이 나빠지지 않았나'이고, 그 답이 수정 3 · 5의 교환이다.</p>
+<details><summary>표로 보기</summary><div id="t3"></div></details>
+</div>
+
+<div class="fig" id="f4">
+<h3>그림 3. 자세 오류를 90% 검출하는 최소 크기, 그리고 그 대가</h3>
+<p class="q">왼쪽은 낮을수록 작은 오류까지 잡는다는 뜻이다 (B7-2, °). 오른쪽은 오류가 없는 클립에 붙은 자세 지적의 수다 (개/클립).</p>
+<div class="legend" id="lg4"></div>
+<div class="grid2" style="grid-template-columns:2fr 1fr"><div id="c4a"></div><div id="c4b"></div></div>
+<p class="cap"><b>읽기.</b> 서비스 설정은 상체 숙임 10°, 무릎 모임 9.1°에서 90%를 잡는다. <b>그러나 벤치를 뺀 셋에서는 ①도 9–13°로 비슷하다.</b> 그러니 이 결과는 정렬 방법의 공이 아니다.
+허용치 자동 추정을 끄면 18–19°로 나빠지고, 뼈 가중치를 끄면 벤치가 19.4°로 나빠진다. 공은 이 두 구성 요소에 있다.
+대가도 있다. 오류 없는 클립에서 서비스 설정은 0.10개/클립 자세 지적을 낸다 (스쿼트 0.10, 벤치 0.20, 데드리프트 0).
+<b>다섯 번 반복한 영상 열 개 중 한두 개에 근거 없는 자세 지적이 붙는 수준이다.</b> τ 고정과 ①은 0이다. dev에서 줄여 보았지만 허위 지적을 반으로 줄이면 데드리프트의 90% 크기가 11° → 14–17°로 커졌다.</p>
+<details><summary>표로 보기</summary><div id="t4"></div></details>
+</div>
+
+<h2>3. 조건부 결과</h2>
+
+<div class="fig" id="f1">
+<h3>그림 4. 방법 사다리: 반복 판정 정확도 (B1-3, 3종목 · test 20시드)</h3>
+<p class="q">CP-DTW의 대표 결과다. 횟수가 다를 때만 차이가 나고, 그 정답은 약속이다.</p>
+<div class="legend" id="lg1"></div>
+<div id="c1"></div>
+<p class="cap"><b>읽기.</b> 같은 횟수에서는 네 방법이 0.99–1.00으로 같다 (p ≥ 0.6). 횟수가 다를 때 ④는 1.00이고 각 단계는 p &lt; 0.001이다.
+<b>조건.</b> 생성기의 모든 반복이 같은 꼴이라 '어느 반복이 빠졌는지'는 자료로 정할 수 없다.
+정답은 "앞에서부터 순서대로 짝짓고 남는 반복은 끝에서 누락 · 추가"라는 약속이다. ④의 방문 순번 항이 바로 그 약속을 구현한 것이라, 가장 큰 단계(③ → ④, +0.26)는 상당 부분 정의상 결과다.
+'7회 중 얕은 반복'도 같은 성격이다. ④와 ①은 그 반복을 60/60 비교하고, ②·③은 '추가'로 뗀다. 운동에서는 얕은 반복을 횟수에 넣지 않는(no-rep) 관행도 있어서, 어느 쪽이 맞는지는 서비스 정책이 정한다.</p>
+<details><summary>표로 보기</summary><div id="t1"></div></details>
+</div>
+
+<div class="fig" id="f5">
+<h3>그림 5. 관절 잡음에 따른 반복 판정 정확도 (B3-1, 3종목 · test 20시드)</h3>
+<p class="q">잡음은 코치 · 학생 모두에 넣었다. '독립'은 프레임마다 따로, '저역'은 몇 프레임에 걸쳐 흐르는 오차다. x축은 순서만 뜻하고 간격은 의미가 없다.</p>
+<div class="legend" id="lg5"></div>
+<div id="c5"></div>
+<p class="cap"><b>읽기.</b> 0.5 cm까지는 결론이 그대로다. 1.0 cm에서는 같은 횟수 비교에서 ②–④가 ①에 뒤지고 (0.77 대 0.92), 분당 허위 판정이 14.2개로 ①(3.7개)의 3–4배다.
+약한 곳은 정렬이 아니라 체크포인트 검출이다. 잡음이 정지 문턱을 끌어올린다. 벤치는 자동 허용치가 상한 근처(10.7–14.7°)까지 올라가 자세 판정이 사실상 꺼진다.
+<b>조건.</b> 이 약점이 실제로 문제인지는 실제 잡음이 어느 단계인지에 달렸다. 그림 6에 따르면 실제 스쿼트 클립 하나는 0.5 cm 단계보다 작다 (색칠한 띠).</p>
+<details><summary>표로 보기</summary><div id="t5"></div></details>
+</div>
+
+<div class="fig" id="f6">
+<h3>그림 6. 실제 골격은 얼마나 떨리나: 0.15초보다 빠른 뼈 방향 떨림 (°, 뼈 9개 평균)</h3>
+<p class="q">생성기 막대는 잡음이 깨끗한 클립에 '더하는' 떨림이다 (3종목 평균). 실제 막대는 프론트 목업의 스쿼트(WHAM → IK, 엔진 입력 그대로)에서 잰 값이고, 동작까지 포함하므로 잡음의 상한이다.</p>
+<div id="c6"></div>
+<p class="cap"><b>읽기.</b> 실제 학생 1.2°, 코치 1.4°다. 동작까지 포함한 값인데도 저역 0.5 cm가 더하는 1.4°, 독립 0.5 cm가 더하는 1.8°보다 작거나 같다. 그래서 <b>이 클립의 잡음은 0.5 cm 단계 아래다.</b>
+<b>모르는 것.</b> 클립 1개, 스쿼트, 한 촬영 각도뿐이다. 벤치(누운 자세, 가림)는 재지 않았다. 0.15초보다 느린 치우침(깊이 오차, 몸 전체의 흔들림)은 이 방법으로 보이지 않는다.
+WHAM은 시간 방향으로 매끄럽게 만들기 때문에 남는 오차가 바로 이 느린 쪽일 수 있다. 이것은 GPU 서버에서 여러 영상으로 다시 재야 한다 (수정 사항 R25와 같이).</p>
+<details><summary>표로 보기</summary><div id="t6"></div></details>
+</div>
+
+<h3>대체 판정 (B4-1, 그림 없음)</h3>
+<table>
+<thead><tr><th>바꾼 동작</th><th class="num">40°</th><th class="num">70°</th><th>④의 판정</th></tr></thead>
+<tbody>
+<tr><td>스쿼트 → 굿모닝</td><td class="num">20/20 대체</td><td class="num">20/20 대체</td><td>대체 (움직이는 관절 · 방향이 다름)</td></tr>
+<tr><td>데드리프트 → 무릎 위주 앉기</td><td class="num">자세 다름</td><td class="num">자세 다름</td><td>같은 방향으로 다른 자세 → 비용이 얕은 반복과 겹침</td></tr>
+<tr><td>벤치 → 플라이</td><td class="num">20/20 대체</td><td class="num">자세 다름</td><td>40°만 대체</td></tr>
+</tbody>
+</table>
+<p class="meta">대체는 움직임 방향이 다른 동작에서만 나온다. 같은 방향으로 다른 자세를 만드는 동작은 일치 비용이 2.8–3.2로, 벤치의 얕은 반복(2.9–3.0)과 겹친다. 그래서 σ 하나로는 가를 수 없다.
+②는 언제나 '추가', ①은 언제나 '자세 다름'이다.</p>
+
+<h2>4. 큰 의미 없는 결과</h2>
+<p>틀린 결과는 아니다. 다만 방법을 가르지 못하거나, 시험한 조건이 그 질문을 시험하지 않았다. 보고서에서는 11월 주장을 고칠 때 쓴다.</p>
+<table>
+<thead><tr><th>결과</th><th>값</th><th>왜 큰 의미가 없나</th></tr></thead>
+<tbody>
+<tr><td>같은 횟수에서 네 방법의 반복 판정 (B1)</td><td>0.99–1.00</td><td><b>천장 효과.</b> 모두 거의 만점이라 방법을 가르지 못한다. 반복이 깨끗하게 나뉘는 합성 클립이 너무 쉽다</td></tr>
+<tr><td>한 번 안의 위상 역전 (B2, 8조건)</td><td>네 방법 모두 0.000</td><td><b>문제가 생기지 않는 조건.</b> CP-DTW가 막아서가 아니라 ①도 0이다. 11월의 '역전 방지' 주장을 받칠 수 없다</td></tr>
+<tr><td>빠르기 검출 곡선 (B5-1)</td><td>× 1.4 이상 · × 0.6 이하 0.95–1.00</td><td><b>②와 ④가 구조상 같은 값이다</b> (횟수가 같으면 짝짓기가 같다). ①과는 × 1.2에서만 다르고, 그 칸의 정답 구간은 6–7개뿐이다. 판정 경계 안쪽(× 1.2, × 0.8)의 검출 0.17–0.87은 문턱 정의 그대로의 결과다</td></tr>
+<tr><td>학생 전체 1.3배 느림 (B5-2)</td><td>템포 1.30–1.33, 허위 0</td><td><b>모든 방법이 잡는다.</b> 다른 것은 ① 데드리프트의 허위 빠르기 1.05개뿐이다</td></tr>
+<tr><td>얕은 반복의 위치(1 · 5번째) · 느림+얕음 겹침 (B5-3)</td><td>검출 1.00</td><td><b>① 포함 전부 1.00.</b> 방법을 가르지 못한다. 수정 6 뒤의 값이다</td></tr>
+<tr><td>문턱 6개 ±30% (B6, dev)</td><td>반복 판정 0.969–0.977</td><td>'튼튼하다'로 읽기 어렵다. 반환점 문턱 2개는 판정을 <b>한 클립도 바꾸지 않았다</b>. 문턱이 둔한 게 아니라, 그 문턱을 시험하는 조건이 없었다는 뜻에 가깝다. 정지 속도 문턱만 클립의 10%를 바꿨다</td></tr>
+<tr><td>팔 올림 '지적 안 함' 정정 (B7)</td><td>20°부터 모든 방법이 지적</td><td><b>생성기 결함의 정정이다.</b> 11월 결과는 생성기가 팔을 긴 축으로 돌린 탓이었다 (40°에서 손이 4 cm). 방법에 대한 정보는 없다</td></tr>
+<tr><td>Table 19 값 변화 (수정 4)</td><td>1.41 → 1.42, 0.994 → 0.999</td><td>판정 네 개가 같다. 특허 제1 실시예 숫자만 맞추면 된다</td></tr>
+</tbody>
+</table>
+
+<h2>5. 검증 설계의 한계 (비판적으로)</h2>
+<ul>
+<li><b>생성기 하나.</b> 종목당 코치 동작이 1개(Remy 캐릭터)이고, 학생은 그것을 편집해 만든다. 시드는 무작위 흔들림만 바꾼다.
+  '20시드에서 p &lt; 0.001'은 같은 생성기 안의 재현성이지 사람 · 동작에 대한 일반화가 아니다. 쌍이 많으면 작은 차이도 p가 작아지므로 효과 크기를 함께 봐야 한다.</li>
+<li><b>정답이 결과를 정하는 곳이 있다.</b> 순서 약속(그림 4)과 얕은 반복 정책이 그렇다. 이 두 곳에서는 CP-DTW의 설계가 정답 정의와 같은 방향이라, 높은 점수가 곧 독립된 증거가 되지 않는다.</li>
+<li><b>천장 효과.</b> 많은 칸이 1.00이다. 생성기가 엔진의 가정(같은 꼴의 반복, 0에 가까운 정지 속도)과 잘 맞는 클립을 만들기 때문이다. 실제 영상의 어려움(반복마다 다른 꼴, 가림, 느린 치우침)은 들어 있지 않다.</li>
+<li><b>엔진을 고친 실험과 확인한 실험이 같은 분포다.</b> dev / test를 나눈 것은 시드뿐이다. 수정 3 · 5의 교환처럼 다른 조건이 나빠지는지는 봤지만, 생성기 밖에서도 그런지는 모른다.</li>
+<li><b>DTW 쪽 기준선이 약하다.</b> ②는 CP-DTW 판정부를 그대로 받은 변형이고, Drop-DTW만(A)은 모든 값이 ②와 같다. 세 쌍을 다시 돌려 보니 건너뛴 프레임이 0이었다 (벌점 κτ 43–58이 커서 남는 반복을 늘려 붙이는 쪽이 늘 쌌다). 그러니 "DTW로는 횟수 차이를 못 잡는다"는 이번 자료로 말할 수 없다. 체크포인트 없이 경로만으로 판정하는 DTW, 벌점을 맞게 고른 Drop-DTW는 시험하지 않았다.</li>
+<li><b>프레임 정렬은 판정에 드러나지 않았다.</b> 정답 경로(O)를 넣어도 ④와 모든 값이 같다. 자세 비교가 경로를 쓰지 않기 때문이다. CP-DTW의 효과는 체크포인트 정렬과 구간 판정에서 나온다.</li>
+<li><b>실제 영상 검증이 없다.</b> Table 16은 이 PC에서 다시 잴 수 없었다. 실측 잡음도 스쿼트 클립 1개다. 이번 결과의 대부분은 실제 영상에서 다시 확인해야 결론이 된다.</li>
+</ul>
+
+<h2>6. 팀이 정할 것</h2>
+<ul>
+<li><b>얕은 반복 정책.</b> 얕은 반복을 비교해 '자세 다름'으로 알릴지(④), 횟수에 안 셀지(no-rep, ②의 '추가'). 서비스 문구와 정답 기준이 함께 바뀐다.</li>
+<li><b>보고서의 주장 범위 (수정 사항 D1–D3).</b> CP-DTW 우위는 '횟수가 다를 때, 순서 약속 기준'으로 한정해 쓰는 쪽을 권한다. 외부 기준선은 ①만 두고, ②–④는 구성 요소 분해로 쓴다: 체크포인트 판정의 효과(① → ②)와 체크포인트 짝짓기의 효과(② → ④).</li>
+<li><b>실제 영상 검증의 순서.</b> 여러 영상으로 실측 잡음을 재는 것(벤치 포함)과 Table 16 재측정을 GPU 서버에서 어느 쪽부터 할지.</li>
+</ul>
+</main>
+<div id="tip" role="status" aria-live="polite"></div>
+</div>
+
+<script>
+const NS = "http://www.w3.org/2000/svg";
+const M = [
+  { k: "m1", name: "① 프레임 전체 DTW" }, { k: "m2", name: "② DTW 짝짓기" },
+  { k: "m3", name: "③ CP-DTW − 방문 순번" }, { k: "m4", name: "④ CP-DTW" },
+];
+const tip = document.getElementById("tip");
+function showTip(e, text) { tip.textContent = text; tip.style.opacity = 1; moveTip(e); }
+function moveTip(e) {
+  const w = tip.offsetWidth, x = Math.min(e.clientX + 12, innerWidth - w - 8);
+  tip.style.left = x + "px"; tip.style.top = (e.clientY - 34) + "px";
+}
+function hideTip() { tip.style.opacity = 0; }
+function el(tag, attrs, parent, text) {
+  const n = document.createElementNS(NS, tag);
+  for (const [a, v] of Object.entries(attrs || {})) n.setAttribute(a, v);
+  if (text !== undefined) n.textContent = text;
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function svg(id, w, h) { return el("svg", { viewBox: `0 0 ${w} ${h}`, role: "img" }, document.getElementById(id)); }
+function hover(node, text) {
+  node.addEventListener("mouseenter", e => showTip(e, text));
+  node.addEventListener("mousemove", moveTip);
+  node.addEventListener("mouseleave", hideTip);
+}
+function legend(id, items) {
+  document.getElementById(id).innerHTML = items.map(s =>
+    `<span><i class="sw" style="background:var(--${s.k})"></i>${s.name}</span>`).join("");
+}
+function table(id, head, rows) {
+  document.getElementById(id).innerHTML = "<table><thead><tr>" + head.map((h, i) => `<th${i ? ' class="num"' : ""}>${h}</th>`).join("") +
+    "</tr></thead><tbody>" + rows.map(r => "<tr>" + r.map((c, i) => `<td${i ? ' class="num"' : ""}>${c}</td>`).join("") + "</tr>").join("") +
+    "</tbody></table>";
+}
+// bar with a 4px rounded data end, anchored to the baseline
+function barPath(x, y0, w, y1) {
+  const h = y0 - y1, r = Math.min(4, w / 2, Math.abs(h));
+  if (h <= 0.5) return `M${x},${y0}h${w}`;
+  return `M${x},${y0}V${y1 + r}Q${x},${y1} ${x + r},${y1}H${x + w - r}Q${x + w},${y1} ${x + w},${y1 + r}V${y0}Z`;
+}
+
+/* grouped bars: groups × series, one y axis */
+function bars(id, o) {
+  const W = o.w || 640, H = o.h || 250, L = 40, R = 8, T = 18, B = o.b || 40;
+  const s = svg(id, W, H), pw = W - L - R, ph = H - T - B;
+  const y = v => T + ph - (v / o.max) * ph;
+  for (const t of o.ticks) {
+    el("line", { x1: L, x2: W - R, y1: y(t), y2: y(t), class: "grid" }, s);
+    el("text", { x: L - 6, y: y(t) + 4, "text-anchor": "end", class: "ax" }, s, o.tickFmt ? o.tickFmt(t) : t);
+  }
+  if (o.yLabel) el("text", { x: 0, y: 10, class: "ax" }, s, o.yLabel);
+  const gw = pw / o.groups.length, n = o.series.length;
+  const bw = Math.min(o.bw || 30, (gw - 24) / n - 2);
+  o.groups.forEach((g, gi) => {
+    const x0 = L + gi * gw + (gw - n * (bw + 2) + 2) / 2;
+    o.series.forEach((se, si) => {
+      const v = o.data[gi][si], x = x0 + si * (bw + 2);
+      el("path", { d: barPath(x, y(0), bw, y(v)), style: `fill:var(--${se.k})` }, s);
+      el("text", { x: x + bw / 2, y: y(v) - 4, "text-anchor": "middle", style: "font-size:11px" }, s, o.fmt(v));
+      const hit = el("rect", { x: x - 1, y: T, width: bw + 2, height: ph, class: "hit" }, s);
+      hover(hit, `${g} · ${se.name}: ${o.fmt(v)}${o.unit || ""}`);
+    });
+    const lines = g.split("\n");
+    lines.forEach((ln, li) => el("text", { x: L + gi * gw + gw / 2, y: H - B + 16 + li * 14, "text-anchor": "middle" }, s, ln));
+  });
+  el("line", { x1: L, x2: W - R, y1: y(0), y2: y(0), class: "base" }, s);
+}
+
+/* ---------- 그림 4: 사다리 ---------- */
+const f1 = { groups: ["같은 횟수 (E0 · T · P)", "다른 횟수 (C3 · C7과 겹침)"], data: [[1.00, 0.99, 0.99, 0.99], [0.53, 0.69, 0.74, 1.00]] };
+legend("lg1", M);
+bars("c1", { groups: f1.groups, series: M, data: f1.data, max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: v => v.toFixed(2), bw: 34, h: 240 });
+table("t1", ["횟수"].concat(M.map(m => m.name)), f1.groups.map((g, i) => [g].concat(f1.data[i].map(v => v.toFixed(2)))));
+
+/* ---------- 그림 1: 체크포인트 판정 vs ① ---------- */
+legend("lg2", M);
+const f2a = [0 / 120, 119 / 120, 119 / 120, 119 / 120];
+const f2b = [3.47 + 3.71, 0.01 + 0.06, 0.01 + 0.02, 0.00 + 0.05];
+bars("c2a", { groups: ["정지 누락 검출률"], series: M, data: [f2a], max: 1, ticks: [0, 0.5, 1], fmt: v => v.toFixed(2), w: 320, h: 220, bw: 40 });
+bars("c2b", { groups: ["근거 없는 자세 + 빠르기 지적 (개/클립)"], series: M, data: [f2b], max: 8, ticks: [0, 2, 4, 6, 8], fmt: v => v.toFixed(2), unit: "개/클립", w: 320, h: 220, bw: 40 });
+table("t2", ["지표"].concat(M.map(m => m.name)), [
+  ["코치 정지 누락 검출 (B4-2, 120쌍)", "0/120", "119/120", "119/120", "119/120"],
+  ["횟수가 다를 때 허위 빠르기 (개/클립)", "3.47", "0.01", "0.01", "0.00"],
+  ["횟수가 다를 때 허위 자세 (개/클립)", "3.71", "0.06", "0.02", "0.05"],
+  ["(참고) 허위 누락 · 추가 — 약속에 따라 달라짐", "0.00", "0.95", "0.95", "0.00"]]);
+
+/* ---------- 그림 2: 수정 6건 dumbbell ---------- */
+const f3 = [
+  ["수정 1 · 벤치, 느린 반복 (T 계열)", "허위 누락·추가 없는 클립", 0.60, 1.00],
+  ["수정 2 · 하강 중 0.4 s 멈칫 (K40)", "반복 판정", 0.96, 0.99],
+  ["수정 3 · 저역 1.0 cm, 스쿼트", "반복 판정", 0.60, 0.84],
+  ["수정 3 · 저역 1.0 cm, 데드리프트", "반복 판정", 0.52, 0.53],
+  ["수정 3 · 저역 1.0 cm, 벤치", "반복 판정", 0.50, 0.48],
+  ["수정 4 · 독립 0.5 cm, 벤치", "반복 판정", 0.84, 0.95],
+  ["수정 5 · 데드리프트 코치 정지 0.5 s", "정지 누락 검출", 0.00, 0.95],
+  ["수정 6 · 스쿼트 느리고 얕은 반복 (TP)", "자세 검출", 0.05, 1.00],
+];
+(function () {
+  const W = 680, RH = 34, T = 22, H = T + f3.length * RH + 24, L = 300, R = 40;
+  const s = svg("c3", W, H), x = v => L + v * (W - L - R);
+  [0, 0.25, 0.5, 0.75, 1].forEach(t => {
+    el("line", { x1: x(t), x2: x(t), y1: T - 6, y2: H - 22, class: "grid" }, s);
+    el("text", { x: x(t), y: H - 6, "text-anchor": "middle", class: "ax" }, s, t.toFixed(2));
+  });
+  f3.forEach(([name, metric, b, a], i) => {
+    const cy = T + i * RH + RH / 2;
+    el("text", { x: 0, y: cy - 2 }, s, name);
+    el("text", { x: 0, y: cy + 12, class: "ax" }, s, metric);
+    el("line", { x1: x(b), x2: x(a), y1: cy, y2: cy, style: "stroke:var(--before);stroke-width:2" }, s);
+    el("circle", { cx: x(b), cy, r: 5, style: "fill:var(--card);stroke:var(--before);stroke-width:2" }, s);
+    el("circle", { cx: x(a), cy, r: 6, style: "fill:var(--m4);stroke:var(--card);stroke-width:2" }, s);
+    const up = a >= b, gap = Math.abs(x(a) - x(b)) < 40;
+    el("text", { x: x(b) + (up ? -9 : 9), y: cy + 4, "text-anchor": up ? "end" : "start", class: "ax" }, s, b.toFixed(2));
+    el("text", { x: x(a) + (up ? 10 : -10), y: cy + 4, "text-anchor": up ? "start" : "end", style: "font-weight:600" }, s,
+      a.toFixed(2) + (gap && Math.abs(a - b) < 0.03 ? "" : ""));
+    const hit = el("rect", { x: 0, y: cy - RH / 2, width: W, height: RH, class: "hit" }, s);
+    hover(hit, `${name} · ${metric}: ${b.toFixed(2)} → ${a.toFixed(2)}`);
+  });
+})();
+table("t3", ["수정 · 조건", "지표", "수정 전", "수정 후"], f3.map(r => [r[0], r[1], r[2].toFixed(2), r[3].toFixed(2)]));
+
+/* ---------- 그림 3: 자세 90% 크기 + 허위 자세 ---------- */
+const V = [{ k: "m4", name: "CP-DTW (서비스 설정)" }, { k: "tau", name: "τ 고정 (자동 추정 끔)" },
+           { k: "w1", name: "뼈 가중치 끔 (모두 1)" }, { k: "m1", name: "① 프레임 전체 DTW" }];
+legend("lg4", V);
+const f4g = ["스쿼트\n상체 숙임", "데드리프트\n상체 숙임", "벤치\n주요 뼈", "스쿼트\n무릎 모임"];
+const f4 = [[10.00, 18.60, 9.00, 11.11], [9.91, 18.83, 9.00, 13.48], [16.80, 18.67, 19.43, 18.18], [9.09, 9.47, 9.86, 9.12]];
+bars("c4a", { groups: f4g, series: V, data: f4, max: 20, ticks: [0, 5, 10, 15, 20], fmt: v => v.toFixed(1), unit: "°", h: 260, b: 46, yLabel: "°" });
+const f4b = [0.10, 0.00, 0.13, 0.00];
+bars("c4b", { groups: ["오류 없는 클립\n자세 지적 (개/클립)"], series: V, data: [f4b], max: 0.2, ticks: [0, 0.1, 0.2], fmt: v => v.toFixed(2), unit: "개/클립", w: 300, h: 260, b: 46, bw: 34 });
+table("t4", ["대상"].concat(V.map(v => v.name)), f4g.map((g, i) => [g.replace("\n", " ") + " 90% 크기 (°)"].concat(f4[i].map(v => v.toFixed(1))))
+  .concat([["오류 없는 클립 자세 지적 (개/클립)"].concat(f4b.map(v => v.toFixed(2)))]));
+
+/* ---------- 그림 5: 잡음 ---------- */
+legend("lg5", M);
+const lv = ["없음", "독립 0.5", "독립 1.0", "저역 1.0"];
+const f5 = {
+  "같은 횟수": [[1.00, 0.97, 0.92, 0.84], [0.99, 0.96, 0.77, 0.61], [0.99, 0.96, 0.77, 0.61], [0.99, 0.96, 0.77, 0.62]],
+  "다른 횟수": [[0.53, 0.53, 0.56, 0.53], [0.69, 0.67, 0.55, 0.49], [0.74, 0.71, 0.59, 0.52], [1.00, 0.96, 0.78, 0.65]],
+};
+(function () {
+  const W = 680, H = 280, T = 26, B = 34, PW = 300, GAP = 40, L0 = 40;
+  const s = svg("c5", W, H), ph = H - T - B, y = v => T + ph - (v - 0.4) / 0.6 * ph;
+  Object.entries(f5).forEach(([title, rows], pi) => {
+    const L = L0 + pi * (PW + GAP), x = i => L + 18 + i * (PW - 36) / 3;
+    el("rect", { x: x(0) - 14, y: T, width: x(1) - x(0) + 28, height: ph, style: "fill:var(--band)" }, s);
+    el("text", { x: x(0) - 10, y: T + ph - 8, class: "ax" }, s, "실제 스쿼트 1클립 ≤ 여기");
+    [0.4, 0.6, 0.8, 1.0].forEach(t => {
+      el("line", { x1: L, x2: L + PW, y1: y(t), y2: y(t), class: "grid" }, s);
+      el("text", { x: L - 6, y: y(t) + 4, "text-anchor": "end", class: "ax" }, s, t.toFixed(1));
+    });
+    el("text", { x: L, y: 12, style: "font-weight:600" }, s, title);
+    lv.forEach((l, i) => el("text", { x: x(i), y: H - 12, "text-anchor": "middle", class: "ax" }, s, l + (i ? " cm" : "")));
+    rows.forEach((r, si) => {
+      el("polyline", { points: r.map((v, i) => `${x(i)},${y(v)}`).join(" "), style: `fill:none;stroke:var(--${M[si].k});stroke-width:2` }, s);
+      r.forEach((v, i) => {
+        el("circle", { cx: x(i), cy: y(v), r: 4.5, style: `fill:var(--${M[si].k});stroke:var(--card);stroke-width:2` }, s);
+      });
+    });
+    lv.forEach((l, i) => {
+      const hit = el("rect", { x: x(i) - 20, y: T, width: 40, height: ph, class: "hit" }, s);
+      hover(hit, `${title} · ${l}${i ? " cm" : ""}: ` + rows.map((r, si) => `${"①②③④"[si]} ${r[i].toFixed(2)}`).join("  "));
+    });
+    // direct labels where the lines are apart
+    if (pi === 0) {
+      el("text", { x: x(3) + 8, y: y(0.84) + 4 }, s, "①");
+      el("text", { x: x(3) + 8, y: y(0.615) + 4 }, s, "②③④");
+    } else {
+      [[0, 1.00, "④"], [2, 0.74, "③"], [1, 0.69, "②"], [0, 0.53, "①"]].forEach(([si, v, t]) =>
+        el("text", { x: x(0) - 8, y: y(v) + 4, "text-anchor": "end" }, s, t));
+    }
+  });
+})();
+table("t5", ["횟수 · 방법"].concat(lv.map((l, i) => l + (i ? " cm" : ""))),
+  Object.entries(f5).flatMap(([t, rows]) => rows.map((r, si) => [`${t} · ${M[si].name}`].concat(r.map(v => v.toFixed(2))))));
+
+/* ---------- 그림 6: 실측 잡음 ---------- */
+const f6 = [
+  ["실제 학생 (동작 포함, 상한)", 1.23, "ink"], ["실제 코치 (동작 포함, 상한)", 1.39, "ink"],
+  ["생성기 저역 0.5 cm가 더함", 1.38, "s250"], ["생성기 독립 0.5 cm가 더함", 1.82, "s400"],
+  ["생성기 저역 1.0 cm가 더함", 2.60, "s550"], ["생성기 독립 1.0 cm가 더함", 3.49, "s650"],
+];
+(function () {
+  const W = 680, RH = 30, T = 8, H = T + f6.length * RH + 26, L = 230, R = 50;
+  const s = svg("c6", W, H), x = v => L + v / 4 * (W - L - R);
+  [0, 1, 2, 3, 4].forEach(t => {
+    el("line", { x1: x(t), x2: x(t), y1: T, y2: H - 22, class: "grid" }, s);
+    el("text", { x: x(t), y: H - 6, "text-anchor": "middle", class: "ax" }, s, t + "°");
+  });
+  f6.forEach(([name, v, c], i) => {
+    const cy = T + i * RH + RH / 2, bh = 18;
+    el("text", { x: L - 10, y: cy + 4, "text-anchor": "end", style: i < 2 ? "font-weight:600" : "" }, s, name);
+    // horizontal bar: rounded data end on the right, anchored at 0
+    const x0 = x(0), x1 = x(v), r = 4;
+    el("path", { d: `M${x0},${cy - bh / 2}H${x1 - r}Q${x1},${cy - bh / 2} ${x1},${cy - bh / 2 + r}V${cy + bh / 2 - r}Q${x1},${cy + bh / 2} ${x1 - r},${cy + bh / 2}H${x0}Z`,
+      style: `fill:var(--${c})` }, s);
+    el("text", { x: x1 + 6, y: cy + 4 }, s, v.toFixed(2) + "°");
+    hover(el("rect", { x: 0, y: cy - RH / 2, width: W, height: RH, class: "hit" }, s), `${name}: ${v.toFixed(2)}°`);
+  });
+  el("line", { x1: x(0), x2: x(0), y1: T, y2: H - 22, class: "base" }, s);
+})();
+table("t6", ["항목", "스쿼트", "데드리프트", "벤치", "평균 / 값"], [
+  ["생성기 깨끗한 클립 (동작만)", "2.92", "1.33", "1.08", "–"],
+  ["저역 0.5 cm가 더함", "1.34", "1.32", "1.49", "1.38"],
+  ["독립 0.5 cm가 더함", "1.78", "1.77", "1.90", "1.82"],
+  ["저역 1.0 cm가 더함", "2.58", "2.56", "2.66", "2.60"],
+  ["독립 1.0 cm가 더함", "3.47", "3.46", "3.54", "3.49"],
+  ["실제 학생 (167 프레임)", "–", "–", "–", "1.23"],
+  ["실제 코치 (157 프레임)", "–", "–", "–", "1.39"]]);
+</script>
+</body>
+</html>

@@ -100,7 +100,8 @@ def turns(X: Clip, cfg: Config, stops, still):
     falls to 0.12-0.16 of the reference on a real clip, right at v_low, so a level test finds the same turn
     or not depending on tempo, noise and frame rate.
       shape      the dip is below dip_ratio x the lower of its two walls (_wall), and both walls are peaks
-                 of real movements (at least X.v_peak)
+                 of real movements: the higher at least X.v_peak, the lower at least wall_ratio x that (the
+                 way down is slower than the way up, and slower still in a repetition that stops short)
       direction  cos between the pose change over the half-movement before the dip and over the same time
                  after it (the nearer wall sets the time, so only what happens at the dip counts):
                    below dip_cos    the body goes back where it just came from: a turn
@@ -131,8 +132,10 @@ def turns(X: Clip, cfg: Config, stops, still):
         depth = float(v[i0:i1 + 1].min())
         floor = max(depth, X.v_low)                    # "as slow as this dip": as deep, or still
         pl, pr = _wall(v, i0, -1, floor, left), _wall(v, i1, +1, floor, right)
-        peak = min(v[pl], v[pr])
-        if peak < X.v_peak or depth > cfg.dip_ratio * peak:
+        peak, high = min(v[pl], v[pr]), max(v[pl], v[pr])
+        # where the body stops (a short stop) a slow, short-range movement on both sides still counts
+        v_peak = cfg.wall_ratio * X.v_peak if stopped and cfg.stop_walls else X.v_peak
+        if high < v_peak or peak < cfg.wall_ratio * v_peak or depth > cfg.dip_ratio * peak:
             continue                                   # no real movement on one side, or not a clear dip
         k = min(m - pl, pr - m)
         d_in, d_out = pose[m] - pose[m - k], pose[m + k] - pose[m]
@@ -143,12 +146,41 @@ def turns(X: Clip, cfg: Config, stops, still):
             found[pl, pr] = (depth, i0, m, i1)
     out = []
     for depth, i0, m, i1 in sorted(found.values(), key=lambda d: d[2]):
-        if out and m - out[-1][2] < 2 * near:          # the same dip seen between two pairs of walls
+        if out and (m - out[-1][2] < 2 * near or i0 <= out[-1][3]):   # the same dip seen between two pairs
+            # of walls, or two dips whose slow stretches overlap (a long shallow dip under noise): one turn
             if depth >= out[-1][0]:
                 continue
             out.pop()
         out.append((depth, i0, m, i1))
     return [(i0, m, i1) for _, i0, m, i1 in out]
+
+
+def _anchor(i0, turn, i1, n):
+    if turn is not None:
+        return turn
+    if i0 == 0 or i1 == n - 1:
+        return i1 if i0 == 0 else i0
+    return (i0 + i1) // 2
+
+
+def _disjoint(spans, n):
+    """Checkpoint stretches in time order that do not overlap. Under slow jitter a long, shallow dip can stretch
+    over other checkpoints (frames 159-377 around a turn at 314 with three turns inside it): two stretches that
+    overlap are cut between their anchors, so every unit between two checkpoints runs forward in time."""
+    out = []
+    for i0, turn, i1 in sorted(spans, key=lambda s: _anchor(*s, n)):
+        m = _anchor(i0, turn, i1, n)
+        if out:
+            p0, pt, p1 = out[-1]
+            pm = _anchor(p0, pt, p1, n)
+            if m <= pm:
+                continue                               # the same place twice: keep the first
+            if p1 >= i0:
+                p1 = max(pm, min(p1, i0 - 1, (pm + m) // 2))
+                i0 = min(max(i0, p1 + 1), m)
+                out[-1] = (min(p0, pm), pt, p1)
+        out.append((i0, turn, max(i1, i0)))
+    return out
 
 
 def detect_events(X: Clip, cfg: Config):
@@ -158,7 +190,7 @@ def detect_events(X: Clip, cfg: Config):
     still = [(i0, i1) for i0, i1 in runs if i0 == 0 or i1 == n - 1 or X.t[i1] - X.t[i0] >= cfg.pause_min_s]
     spans = [(i0, None, i1) for i0, i1 in still] + turns(X, cfg, [r for r in runs if r not in still], still)
     ev = []
-    for i0, turn, i1 in sorted(spans, key=lambda s: s[0]):
+    for i0, turn, i1 in _disjoint(spans, n):
         if turn is not None:
             typ, im = "reversal", turn
         elif i0 == 0 or i1 == n - 1:

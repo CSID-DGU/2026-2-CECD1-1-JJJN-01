@@ -26,7 +26,7 @@ import numpy as np
 from .step1_preprocess import pose_dist
 from .step4_frame_align import DROPS
 
-PRIVATE = ("_c", "_s", "_wc", "_ws", "_tc", "_ts", "_short", "_untimed", "_mid")   # working keys, not in the output
+PRIVATE = ("_c", "_s", "_wc", "_ws", "_tc", "_ts", "_short", "_untimed", "_mid", "_both")   # working keys, not in the output
 
 
 def motion_summary(clip, t0, t1, ref_t=None, top=4):
@@ -135,16 +135,18 @@ def _hold(C, S, a):
     if "rest" in (ec.type, es.type):
         return []
     if ec.type == "pause" and es.type == "pause":
+        # both stop: timed in _timing, unless one stop is much shorter than the other (then missing / extra)
         return [dict(structure="match", coach_t=_span(C, ec.i0, ec.i1), student_t=_span(S, es.i0, es.i1),
-                     _c=(ec.i0, ec.i1), _s=(es.i0, es.i1))]
+                     _c=(ec.i0, ec.i1), _s=(es.i0, es.i1), _both=round(float(es.t), 3))]
     if ec.type == "pause":
         # the student only slows down here (shorter than pause_min_s): re-judged by the duration ratio
         # once the global tempo is known (short holds in _timing)
         return [dict(structure="missing", coach_t=_span(C, ec.i0, ec.i1), student_t=[round(es.t, 3)] * 2,
                      _c=(ec.i0, ec.i1), _s=None, _short=dict(c=(ec.i0, ec.i1), s=(es.i0, es.i1)))]
     if es.type == "pause":
+        # the coach only slows down here: the mirror case, re-judged in _timing the same way
         return [dict(structure="extra", coach_t=None, student_t=_span(S, es.i0, es.i1),
-                     _c=None, _s=(es.i0, es.i1))]
+                     _c=None, _s=(es.i0, es.i1), _short=dict(c=(ec.i0, ec.i1), s=(es.i0, es.i1)))]
     return []
 
 
@@ -209,6 +211,55 @@ def _shared_before(D, cfg, a, b, gap, w):
     return k0 + fits[-1] - 1 if fits and fits[-1] < n else None
 
 
+def _inner_stops(D, cfg, gap):
+    """The unmatched checkpoints of a stretch are all stops of one clip in the middle of a movement that goes
+    on the same way after them (a hesitation: the directions in and out agree, cos >= carry_cos)
+    -> ("j" for the student's / "i" for the coach's, their events); else None."""
+    if not gap or not cfg.inner_stops:
+        return None
+    sides = {(o["i"] is None, o["j"] is None) for o in gap}
+    key = "j" if sides == {(True, False)} else "i" if sides == {(False, True)} else None
+    if key is None:
+        return None
+    ev = [(D["eS"] if key == "j" else D["eC"])[o[key]] for o in gap]
+    if all(e.type == "pause" and float(e.vin @ e.vout) >= cfg.carry_cos for e in ev):
+        return key, ev
+    return None
+
+
+def _hesitations(res, key, ev, c, s, wc, ws):
+    """The units of a movement both clips make while one of them stops in the middle of it (frames c / s,
+    timing windows wc / ws). The stops alone are extra (the student's) / missing (the coach's); the movement
+    is cut at each stop, and the other clip's at the same share of its pose path (the path stands still in
+    a stop, so where a stop is on it is well defined). Without this the whole way from the last shared
+    checkpoint to the stop became the extra unit, and the rest of the movement was compared with the other
+    clip's whole one (too fast, and in other poses)."""
+    C, S = res.C, res.S
+    stu = key == "j"
+    X, Y = (S, C) if stu else (C, S)                    # X stops, Y does not
+    (x0, x1), (y0, y1) = (s, c) if stu else (c, s)
+    (wx0, wx1), (wy0, wy1) = (ws, wc) if stu else (wc, ws)
+    ax = max(float(X.arc[x1] - X.arc[x0]), 1e-9)
+    arc_y = Y.arc[y0:y1 + 1] - Y.arc[y0] + np.arange(y1 - y0 + 1) * 1e-9
+
+    def match(fx, fy, wfx, wfy):
+        cc, ss, wcc, wss = (fy, fx, wfy, wfx) if stu else (fx, fy, wfx, wfy)
+        return dict(structure="match", coach_t=_span(C, *cc), student_t=_span(S, *ss), _c=cc, _s=ss, _wc=wcc, _ws=wss)
+    units, px, py, pwx, pwy = [], x0, y0, wx0, wy0
+    for e in ev:
+        q = float(X.arc[e.i0] - X.arc[x0]) / ax
+        ym = y0 + int(np.clip(np.searchsorted(arc_y, q * arc_y[-1]), 0, y1 - y0))
+        units.append(match((px, e.i0), (py, ym), (pwx, e.i0), (pwy, ym)))
+        if stu:
+            units.append(dict(structure="extra", coach_t=None, student_t=_span(S, e.i0, e.i1), _c=None, _s=(e.i0, e.i1)))
+        else:
+            units.append(dict(structure="missing", coach_t=_span(C, e.i0, e.i1), student_t=_span(S, ym, ym),
+                              _c=(e.i0, e.i1), _s=None))
+        px, py, pwx, pwy = e.i1, ym, e.i1, ym
+    units.append(match((px, x1), (py, y1), (pwx, wx1), (pwy, wy1)))
+    return units
+
+
 def _stretch(res, cfg, a, b):
     """The units between two consecutive nodes: one shared movement, or cut at every unmatched checkpoint
     in between (substitution / missing / extra)."""
@@ -218,6 +269,9 @@ def _stretch(res, cfg, a, b):
     c0, c1, s0, s1 = a.c.i1, b.c.i0, a.s.i1, b.s.i0
     gap = _gap_ops(D, a, b)
     at_edge = a.edge or b.edge
+    inner = None if at_edge else _inner_stops(D, cfg, gap)
+    if inner is not None:
+        return _hesitations(res, *inner, (c0, c1), (s0, s1), (a.c.w, b.c.w), (a.s.w, b.s.w))
     if not gap:
         units = _shared(C, S, (c0, c1), (s0, s1), (a.c.w, b.c.w), (a.s.w, b.s.w), at_edge)
     else:
@@ -332,20 +386,66 @@ def _timing(units, res, cfg):
     # a few units do not define a tempo (the median of two or three ratios is one of the units itself,
     # and the others would carry the labels): their durations are then compared with the coach's as they are
     r_global = float(np.median(ratios)) if len(ratios) >= cfg.tempo_min_units else 1.0
+    if not r_global > 0:                               # the student side of most units has no length (no tempo)
+        r_global = 1.0
     # short holds: a coach pause the student does only briefly is judged by the duration ratio
     #   student slow-down / (coach pause x global tempo), not present / absent at pause_min_s:
     #   >= hold_missing_ratio -> a held pause (timed below like any match: ok, or fast = shorter);
     #   below -> stays missing. Both keep hold = {coach_s, student_s, ratio}.
+    # The same the other way round: a student pause where the coach only slows down briefly is an extra hold
+    # only if the coach's slow-down x global tempo is below hold_missing_ratio x the student's pause; otherwise
+    # both stop there and the student's stop is timed like any match (ok, or slow = longer). Whether a stop
+    # of about pause_min_s counts as a pause in one clip and not in the other is then no longer a verdict.
+    # For the extra hold the coach's slow-down is stretched by the slower of the global tempo and the local one
+    # (the movements just before and after the stop): a repetition done slowly as a whole turns slowly at its
+    # bottom too, and the speed threshold makes that turn a pause sooner than the slow-down alone would.
+    moves = sorted((u["_s"], u["_ts"] / u["_tc"]) for u in units if "_tc" in u and u["_tc"] > 0.15 and "_wc" in u)
+
+    def local(s):
+        before = [r for (a, b), r in moves if b <= s[0]]
+        after = [r for (a, b), r in moves if a >= s[1]]
+        near = before[-1:] + after[:1]
+        return float(np.median(near)) if near else r_global
     for u in units:
         sh = u.get("_short")
-        if sh is None or u["structure"] != "missing" or u["_c"] != sh["c"]:
-            continue                                    # merged into a larger missing stretch: leave it
+        if sh is None or u["structure"] not in ("missing", "extra"):
+            continue
         tc = float(C.t[sh["c"][1]] - C.t[sh["c"][0]])
         ts = float(S.t[sh["s"][1]] - S.t[sh["s"][0]])
-        rel = ts / (tc * r_global) if tc > 0 else 0.0
-        u["hold"] = dict(coach_s=round(tc, 2), student_s=round(ts, 2), ratio=round(rel, 2))
-        if rel >= cfg.hold_missing_ratio:
-            u.update(structure="match", student_t=_span(S, *sh["s"]), _s=sh["s"], _tc=tc, _ts=ts)
+        if u["structure"] == "missing":
+            if u["_c"] != sh["c"]:
+                continue                                # merged into a larger missing stretch: leave it
+            rel = ts / (tc * r_global) if tc > 0 else 0.0
+            u["hold"] = dict(coach_s=round(tc, 2), student_s=round(ts, 2), ratio=round(rel, 2))
+            if rel >= cfg.hold_missing_ratio:
+                u.update(structure="match", student_t=_span(S, *sh["s"]), _s=sh["s"], _tc=tc, _ts=ts)
+        else:
+            if u["_s"] != sh["s"]:
+                continue                                # merged into a larger extra stretch: leave it
+            r_hold = max(r_global, local(sh["s"])) if cfg.hold_local_tempo else r_global
+            rel = ts / (tc * r_hold) if tc > 0 else float("inf")
+            u["hold"] = dict(coach_s=round(tc, 2), student_s=round(ts, 2), ratio=round(min(rel, 99.0), 2))
+            if tc > 0 and tc * r_hold >= cfg.hold_missing_ratio * ts:
+                u.update(structure="match", coach_t=_span(C, *sh["c"]), _c=sh["c"], _tc=tc, _ts=ts)
+    # Both stop, but one far more briefly: the same ratios as above, so that a stop of about pause_min_s is
+    # judged the same whether it counted as a pause or not (a deadlift's rest on the floor of 0.3 s against
+    # 0.4 s: missing / match before, fast after). Missing if student stop < hold_missing_ratio x coach stop x
+    # global tempo; extra if coach stop x (the slower of global and local tempo) < hold_missing_ratio x
+    # student stop.
+    for u in units:
+        if u.get("_both") is None or u["structure"] != "match" or not cfg.hold_pause_ratio:
+            continue
+        tc, ts = u["_tc"], u["_ts"]
+        r_hold = max(r_global, local(u["_s"])) if cfg.hold_local_tempo else r_global
+        if ts < cfg.hold_missing_ratio * tc * r_global:
+            u.update(structure="missing", student_t=[u["_both"]] * 2, _s=None,
+                     hold=dict(coach_s=round(tc, 2), student_s=round(ts, 2), ratio=round(ts / (tc * r_global), 2)))
+        elif tc * r_hold < cfg.hold_missing_ratio * ts:
+            u.update(structure="extra", coach_t=None, _c=None,
+                     hold=dict(coach_s=round(tc, 2), student_s=round(ts, 2), ratio=round(ts / (tc * r_hold), 2)))
+        else:
+            continue
+        del u["_tc"], u["_ts"]
     lo, hi = cfg.rate_ok
     for u in units:
         u["timing"] = None
