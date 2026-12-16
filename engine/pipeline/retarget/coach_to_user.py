@@ -13,6 +13,7 @@ scale, encoded by PAN and decoded with the user's offsets (group-A decoder,
 Outputs runs/coach_user/<name>/:
   coach.bvh                coach motion on the coach's body (copy of source_person.bvh)
   coach_on_user_pan.bvh    PAN result on the user's body  <- main output
+                           (arm rotations = coach's own by default, see --arms)
   coach_on_user_copy.bvh   baseline: coach rotations copied, root scaled by the leg ratio
   user.bvh                 the user's own motion (only with --user)
   report.json, comparison.html
@@ -33,6 +34,19 @@ GROUPS = {'legs': ('LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg',
           'spine': ('Spine', 'Spine1', 'Spine2', 'Neck'),
           'arms': ('LeftShoulder', 'LeftArm', 'LeftForeArm', 'RightShoulder', 'RightArm', 'RightForeArm')}
 TOES = ('LeftToeBase', 'RightToeBase')
+# Temporary fix: PAN's arm reconstruction is off (RightForeArm 39-70 deg on real videos), and PAN does
+# not adapt joint angles to bone lengths anyway (<=0.2 deg), so the arms take the coach's rotations.
+ARMS_FROM_COACH = GROUPS['arms']
+
+
+def arms_from_coach(skel, pan, copy):
+    """PAN raw with the rotation channels of the arm joints taken from `copy` (coach rotations)."""
+    out = pan.clone()
+    arms = {skel.index(n) for n in ARMS_FROM_COACH}
+    for e, (a, _) in enumerate(skel.edges):
+        if a in arms:
+            out[4 * e:4 * e + 4] = copy[4 * e:4 * e + 4]
+    return out
 
 
 def load_person(run):
@@ -86,6 +100,9 @@ def main(argv=None):
     ap.add_argument('--no-viz', action='store_true')
     ap.add_argument('--out', default=None, help='output directory (default runs/coach_user/<name>)')
     ap.add_argument('--device', default='cuda:0')
+    ap.add_argument('--arms', choices=('coach', 'pan'), default='coach',
+                    help="arm rotations in coach_on_user_pan.bvh: coach's own (default, temporary fix "
+                         "for PAN's arm error) or PAN's raw output")
     opt = ap.parse_args(argv)
     if bool(opt.user) == bool(opt.user_scale):
         raise SystemExit('Give exactly one of --user or --user-scale')
@@ -119,7 +136,8 @@ def main(argv=None):
     copy = torch.cat([coach_raw[:-3], coach_raw[-3:] * user_ratio / coach_ratio])
 
     shutil.copy(coach_run / 'source_person.bvh', out / 'coach.bvh')
-    person_writer(skel, user_skel).write_raw(pan.float(), 'quaternion', str(out / 'coach_on_user_pan.bvh'))
+    pan_out = arms_from_coach(skel, pan, copy) if opt.arms == 'coach' else pan
+    person_writer(skel, user_skel).write_raw(pan_out.float(), 'quaternion', str(out / 'coach_on_user_pan.bvh'))
     person_writer(skel, user_skel).write_raw(copy.float(), 'quaternion', str(out / 'coach_on_user_copy.bvh'))
     if user_run:
         shutil.copy(user_run / 'source_person.bvh', out / 'user.bvh')
@@ -129,7 +147,8 @@ def main(argv=None):
         q = Q.normalize(q)
         return q, sk.fk(q, root).numpy()
 
-    q_pan, p_pan = motion(user_skel, pan)
+    q_pan, p_pan = motion(user_skel, pan)          # PAN's raw output (diagnostics below)
+    _, p_out = motion(user_skel, pan_out)
     q_copy, p_copy = motion(user_skel, copy)
     _, p_coach = motion(coach_skel, coach_raw)
     lengths = lambda off: {n: float(np.linalg.norm(off[skel.index(n)])) for n in
@@ -138,13 +157,15 @@ def main(argv=None):
         coach=str(coach_run), user=str(user_run) if user_run else None,
         user_scale=parse_scale(opt.user_scale) if opt.user_scale else None,
         frames=int(coach_raw.shape[1]),
+        arms_source=opt.arms,
         height_cm=dict(coach=coach_skel.height(), user=user_skel.height()),
         leg_ratio_to_bigvegas=dict(coach=coach_ratio, user=user_ratio),
         bone_length_cm=dict(coach=lengths(coach_off), user=lengths(user_off)),
         pan_input=ood_stats(runtime.normalize_source(src.float())),
         pan_vs_copy_rot_deg=rotation_gap(skel, q_pan, q_copy),
         pan_vs_copy_pos_cm=float(np.linalg.norm(p_pan - p_copy, axis=-1).mean()),
-        feet=dict(coach=foot_metrics(skel, p_coach), pan=foot_metrics(skel, p_pan), copy=foot_metrics(skel, p_copy)),
+        feet=dict(coach=foot_metrics(skel, p_coach), pan=foot_metrics(skel, p_pan), copy=foot_metrics(skel, p_copy),
+                  out=foot_metrics(skel, p_out)),
     )
     if user_raw is not None:
         report['user_frames'] = int(user_raw.shape[1])
